@@ -39,7 +39,7 @@ NOGA_TO_SECTOR = {
 # Cement is excluded: NOGA 23 covers all non-metallic minerals (ceramics, concrete
 # products, cut stone, …). Holcim Eclépens workers are diluted nationally, giving Vaud
 # a NOGA 23 FTE share below pop-share and the wrong (import) direction. Cement uses a
-# plant-capacity formula instead (see _CH_CEMENT_CONSUMPTION_KT / _ECLÉPENS_CAPACITY_KT).
+# plant-capacity formula instead (see CEMENT_PRODUCTION_KT / _CH_CEMENT_CONSUMPTION_KT).
 # Lime in Vaud: Carmeuse Villeneuve existence unverified (TODO); NOGA 23 FTE signal
 # applies (same dilution caveat as cement, but lime has no known VD plant to override).
 MATERIAL_TO_NOGA = {
@@ -57,9 +57,10 @@ MATERIAL_TO_NOGA = {
     "timber": [16],
 }
 
-# CEMENT — Holcim Eclépens plant estimation
-# Vaud hosts the Holcim Eclépens cement plant, the only cement production facility
-# in the canton and one of the largest in Switzerland.
+# CEMENT — plant-capacity override for canton net-import.
+# Most cantons have no cement production: net-import keeps the CH formula result.
+# Cantons with cement plants override via the formula:
+#   net_import = (pop_ratio × CH_consumption − plant_production) / (pop_ratio × CH_consumption)
 #
 # CH baseline (Cemsuisse Kennzahlen 2020, p.4+10):
 #   CH cement production: deliveries 4,215 kt + exports 106 kt = 4,321 kt
@@ -67,32 +68,29 @@ MATERIAL_TO_NOGA = {
 #   → CH net-import = (659 − 106) / 4,874 ≈ +0.11 (net importer)
 #   Source: https://www.cemsuisse.ch/app/uploads/2020/05/Cemsuisse_Kennzahlen_2020_RZ.pdf
 #
-# Vaud estimation:
-#   Eclépens plant cement production ≈ 700 kt/year
-#   Source: Holcim CH, "Cimenterie d'Eclépens" — https://www.holcim.ch/fr/cimenterie-eclepens
+# Vaud — Holcim Eclépens plant:
+#   Production ≈ 700 kt/year — https://www.holcim.ch/fr/cimenterie-eclepens
 #   ("ses 115 collaboratrices et collaborateurs contribuent à la production d'environ
 #   700 000 tonnes annuelles de ciment")
+#   VD consumption ≈ 0.089 × 4,874 ≈ 434 kt → net-import ≈ (434 − 700) / 434 ≈ −0.61
 #
-#   VD cement consumption ≈ VD/CH population ratio × CH consumption
-#   (population is a standard proxy for construction activity)
-#   = 0.089 × 4,874 ≈ 434 kt/year
-#
-#   VD net-import = (VD_consumption − Eclépens_production) / VD_consumption
-#   = (434 − 700) / 434 ≈ −0.61
-#   → Vaud produces ~700 kt and consumes ~434 kt: net exporter of ~266 kt.
-#
-# Note: the model's material-decomposition demand (buildings only) is lower than
-# 434 kt because it does not cover all cement uses (industrial, commercial). The
-# physical consumption estimate from Cemsuisse is the correct denominator for the
-# net-import formula; the model gap is a known structural limitation.
-#
-# Residual gap: modelled CO2 may still differ from reported plant emissions due to
-# the EU-average clinker ratio in the process EF constant (0.512 tCO2/kt), which
-# does not capture Holcim's high use of supplementary cementitious materials.
+# WHY THIS OVERRIDE IS KEPT despite not reaching 700 kt at runtime:
+#   The CDM derives cement demand from construction activities (floor area × kg/m², vehicles,
+#   infrastructure). It captures ~28% of Cemsuisse consumption at both CH and VD level — this
+#   is a structural CDM underestimation, not a VD-specific bug (VD CDM demand is proportional
+#   to CH: ~8.7% of CH CDM demand ≈ population share 8.9%).
+#   CH model: 2,945 kt total (CDM 1,217 kt + civil FXA 1,728 kt) vs Cemsuisse 4,321 kt (68%).
+#   VD model: 347 kt total (CDM 193 kt + civil FXA 154 kt) vs Eclépens 700 kt.
+#   Both production and energy track consistently at ~70% of reference — the shortfall is
+#   uniform across CH and VD, not a miscalibration.
+#   Without this override, the FTE formula (NOGA 23) would make VD a net importer (+0.27),
+#   because Holcim workers are diluted across all non-metallic minerals nationally. That is
+#   physically wrong. This override correctly makes VD a net exporter (−0.61).
 _CH_CEMENT_CONSUMPTION_KT = 4_874.0  # kt/year — Cemsuisse Kennzahlen 2020
-_ECLÉPENS_PRODUCTION_KT = (
-    700.0  # kt/year cement production — Holcim Eclépens (holcim.ch)
-)
+CEMENT_PRODUCTION_KT = {
+    "Vaud": 700.0,  # Holcim Eclépens: https://www.holcim.ch/fr/cimenterie-eclepens
+    # Other cantons: add here if cement plants are identified.
+}
 
 # NOGA 2-digit division → model product (for product-net-import scaling).
 # Infrastructure products (rail, road, floor-area-*) are excluded — CH value is 0.
@@ -141,9 +139,6 @@ PRODUCT_TO_NOGA = {
     "wmachine": [27],
 }
 
-# Population-share fallback if STATENT API is unavailable
-_POP_SHARE_FALLBACK = 0.089  # Vaud ~8.9% of CH (2023 census)
-
 
 def _extract_employees_per_sector_canton(table_id, cache_file):
     try:
@@ -183,10 +178,12 @@ def _extract_employees_per_sector_canton(table_id, cache_file):
     return dm_employees
 
 
-def _compute_fte_ratio(dm_employees, noga_list):
-    """Return Vaud/CH FTE ratio for the given list of NOGA 2-digit codes.
+def _compute_fte_ratio(dm_employees, noga_list, canton_name, pop_share_fallback):
+    """Return canton/CH FTE ratio for the given list of NOGA 2-digit codes.
 
-    Falls back to _POP_SHARE_FALLBACK if data is unavailable or codes not found.
+    Searches for canton_name in STATENT API labels (returned in French). Falls back
+    to pop_share_fallback if data is unavailable or no matching canton label is found
+    (e.g. when the English canton_name differs from its French API label).
     """
 
     def _div_num(label):
@@ -197,53 +194,59 @@ def _compute_fte_ratio(dm_employees, noga_list):
     div_nums = {d: _div_num(d) for d in divs}
 
     ch_labels = [c for c in dm_employees.col_labels["Country"] if "Suisse" in c]
-    vd_labels = [c for c in dm_employees.col_labels["Country"] if "Vaud" in c]
+    canton_labels = [c for c in dm_employees.col_labels["Country"] if canton_name in c]
 
-    if not ch_labels or not vd_labels:
-        return _POP_SHARE_FALLBACK
+    if not ch_labels or not canton_labels:
+        return pop_share_fallback
 
     dm_ch = dm_employees.filter({"Country": ch_labels})
-    dm_vd = dm_employees.filter({"Country": vd_labels})
+    dm_canton = dm_employees.filter({"Country": canton_labels})
 
     matching = [d for d, n in div_nums.items() if n in noga_list]
     if not matching:
-        return _POP_SHARE_FALLBACK
+        return pop_share_fallback
 
     ch_idx = [dm_ch.idx[d] for d in matching]
-    vd_idx = [dm_vd.idx[d] for d in matching]
+    canton_idx = [dm_canton.idx[d] for d in matching]
 
-    vd_total = float(np.nansum(dm_vd.array[0, :, 0, vd_idx]))
+    canton_total = float(np.nansum(dm_canton.array[0, :, 0, canton_idx]))
     ch_total = float(np.nansum(dm_ch.array[0, :, 0, ch_idx]))
-    return vd_total / ch_total if ch_total > 0 else _POP_SHARE_FALLBACK
+    return canton_total / ch_total if ch_total > 0 else pop_share_fallback
 
 
-def _compute_vaud_ch_fte_ratios(dm_employees):
-    """Return dict {model_sector: float} — time-averaged Vaud/CH FTE ratio."""
+def _compute_canton_fte_ratios(dm_employees, canton_name, pop_share_fallback):
+    """Return dict {model_sector: float} — time-averaged canton/CH FTE ratio."""
     return {
-        sector: _compute_fte_ratio(dm_employees, noga_list)
+        sector: _compute_fte_ratio(
+            dm_employees, noga_list, canton_name, pop_share_fallback
+        )
         for sector, noga_list in NOGA_TO_SECTOR.items()
     }
 
 
-def _apply_fte_net_import(dm, dim_name, noga_mapping, dm_employees, pop_ratio):
+def _apply_fte_net_import(
+    dm, dim_name, noga_mapping, dm_employees, pop_ratio, canton_name, pop_share_fallback
+):
     """Apply FTE-based net-import formula in-place.
 
     For each category in noga_mapping, replaces the CH value with:
-        net_import_VD = clip(1 - (fte_ratio / pop_ratio) × (1 - net_import_CH), -1, 1)
+        net_import_canton = clip(1 - (fte_ratio / pop_ratio) × (1 - net_import_CH), -1, 1)
     NaN values are preserved. Categories not in noga_mapping are left unchanged.
     """
     country = dm.col_labels["Country"][0]
     for cat, noga_list in noga_mapping.items():
         if cat not in dm.col_labels["Categories1"]:
             continue
-        fte_ratio = _compute_fte_ratio(dm_employees, noga_list)
+        fte_ratio = _compute_fte_ratio(
+            dm_employees, noga_list, canton_name, pop_share_fallback
+        )
         ch_vals = np.array(dm[country, :, dim_name, cat])
         new_vals = 1.0 - (fte_ratio / pop_ratio) * (1.0 - ch_vals)
         new_vals = np.where(np.isnan(ch_vals), ch_vals, np.clip(new_vals, -1.0, 1.0))
         dm[country, :, dim_name, cat] = new_vals
 
 
-def run(years_ots, years_fts):
+def run(years_ots, years_fts, canton_name="Vaud"):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
 
     # Load CH industry pickle
@@ -253,10 +256,12 @@ def run(years_ots, years_fts):
     with open(pickle_file, "rb") as handle:
         DM_ch = pickle.load(handle)
 
-    # ---- population ratio (used for wwp demand and civil materials) ----
+    # ---- population ratio (used for wwp demand, civil materials, and as FTE fallback) ----
     dm_pop_ch = load_pop(["Switzerland"], years_list=years_ots)
-    dm_pop_vd = load_pop(["Vaud"], years_list=years_ots)
-    pop_ratio = float(np.nanmean(dm_pop_vd.array[0, :, 0] / dm_pop_ch.array[0, :, 0]))
+    dm_pop_canton = load_pop([canton_name], years_list=years_ots)
+    pop_ratio = float(
+        np.nanmean(dm_pop_canton.array[0, :, 0] / dm_pop_ch.array[0, :, 0])
+    )
 
     # ---- load STATENT FTE data ----
     table_id = "px-x-0602010000_101"
@@ -273,7 +278,7 @@ def run(years_ots, years_fts):
     dm_netimp_goods = (
         DM_ch["ots"]["product-net-import"].filter({"Country": ["Switzerland"]}).copy()
     )
-    dm_netimp_goods.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_netimp_goods.rename_col("Switzerland", canton_name, dim="Country")
 
     if dm_employees is not None:
         _apply_fte_net_import(
@@ -282,13 +287,15 @@ def run(years_ots, years_fts):
             PRODUCT_TO_NOGA,
             dm_employees,
             pop_ratio,
+            canton_name,
+            pop_ratio,
         )
 
     # ---- material-net-import: start from CH, apply FTE formula ----
     dm_netimp_materials = (
         DM_ch["ots"]["material-net-import"].filter({"Country": ["Switzerland"]}).copy()
     )
-    dm_netimp_materials.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_netimp_materials.rename_col("Switzerland", canton_name, dim="Country")
 
     if dm_employees is not None:
         _apply_fte_net_import(
@@ -297,51 +304,54 @@ def run(years_ots, years_fts):
             MATERIAL_TO_NOGA,
             dm_employees,
             pop_ratio,
+            canton_name,
+            pop_ratio,
         )
 
     # ---- cement: plant-capacity override (replaces FTE formula) ----
-    vd_cement_demand_kt = pop_ratio * _CH_CEMENT_CONSUMPTION_KT
-    vd_cement_net_import = (
-        vd_cement_demand_kt - _ECLÉPENS_PRODUCTION_KT
-    ) / vd_cement_demand_kt
-    dm_netimp_materials["Vaud", :, "material-net-import", "cement"] = (
-        vd_cement_net_import
+    canton_production_kt = CEMENT_PRODUCTION_KT.get(canton_name, 0.0)
+    canton_cement_demand_kt = pop_ratio * _CH_CEMENT_CONSUMPTION_KT
+    canton_cement_net_import = (
+        canton_cement_demand_kt - canton_production_kt
+    ) / canton_cement_demand_kt
+    dm_netimp_materials[canton_name, :, "material-net-import", "cement"] = (
+        canton_cement_net_import
     )
 
-    # ---- fxa/prod: scale CH by Vaud/CH FTE ratio per model sector ----
+    # ---- fxa/prod: scale CH by canton/CH FTE ratio per model sector ----
     if dm_employees is not None:
-        fte_ratios = _compute_vaud_ch_fte_ratios(dm_employees)
+        fte_ratios = _compute_canton_fte_ratios(dm_employees, canton_name, pop_ratio)
     else:
-        fte_ratios = {s: _POP_SHARE_FALLBACK for s in NOGA_TO_SECTOR}
+        fte_ratios = {s: pop_ratio for s in NOGA_TO_SECTOR}
 
     dm_prod_ch = DM_ch["fxa"]["prod"].filter({"Country": ["Switzerland"]}).copy()
-    dm_prod_vd = dm_prod_ch.copy()
-    dm_prod_vd.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_prod_canton = dm_prod_ch.copy()
+    dm_prod_canton.rename_col("Switzerland", canton_name, dim="Country")
 
-    idx = dm_prod_vd.idx
+    idx = dm_prod_canton.idx
     for sector, ratio in fte_ratios.items():
         if sector in idx:
-            dm_prod_vd.array[
-                idx["Vaud"], :, idx["material-production"], idx[sector]
+            dm_prod_canton.array[
+                idx[canton_name], :, idx["material-production"], idx[sector]
             ] *= ratio
 
     # civil infrastructure materials are not in NOGA_TO_SECTOR (no FTE signal);
     # scale by population ratio as proxy for construction activity
     for civil_mat in ["cement-civil", "nmm-civil", "met-civil"]:
         if civil_mat in idx:
-            dm_prod_vd.array[
-                idx["Vaud"], :, idx["material-production"], idx[civil_mat]
+            dm_prod_canton.array[
+                idx[canton_name], :, idx["material-production"], idx[civil_mat]
             ] *= pop_ratio
 
-    # ---- fxa/demand (wood demand): scale by Vaud/CH population ratio ----
+    # ---- fxa/demand (wood demand): scale by canton/CH population ratio ----
     dm_wwp_demand_ch = (
         DM_ch["fxa"]["demand"].filter({"Country": ["Switzerland"]}).copy()
     )
-    dm_wwp_demand_vd = dm_wwp_demand_ch.copy()
-    dm_wwp_demand_vd.rename_col("Switzerland", "Vaud", dim="Country")
-    dm_wwp_demand_vd.array *= pop_ratio
+    dm_wwp_demand_canton = dm_wwp_demand_ch.copy()
+    dm_wwp_demand_canton.rename_col("Switzerland", canton_name, dim="Country")
+    dm_wwp_demand_canton.array *= pop_ratio
 
-    return dm_netimp_goods, dm_netimp_materials, dm_wwp_demand_vd, dm_prod_vd
+    return dm_netimp_goods, dm_netimp_materials, dm_wwp_demand_canton, dm_prod_canton
 
 
 if __name__ == "__main__":

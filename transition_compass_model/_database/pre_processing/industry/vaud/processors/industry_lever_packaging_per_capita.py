@@ -7,8 +7,8 @@ from transition_compass_model.model.common.auxiliary_functions import (
 )
 
 
-def run(dm_pop_ots, years_ots):
-    """Return per-capita packaging demand for Vaud — same as CH (national standards)."""
+def run(dm_pop_ots, years_ots, canton_name="Vaud"):
+    """Return per-capita packaging demand for a canton — same as CH (national standards)."""
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
 
     pickle_file = os.path.join(
@@ -18,7 +18,7 @@ def run(dm_pop_ots, years_ots):
         DM_ch = pickle.load(handle)
 
     dm_pack = DM_ch["ots"]["paperpack"].filter({"Country": ["Switzerland"]}).copy()
-    dm_pack.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_pack.rename_col("Switzerland", canton_name, dim="Country")
 
     return dm_pack
 

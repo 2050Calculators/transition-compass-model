@@ -362,11 +362,10 @@ def make_material_net_import_dm(current_file_directory, years_ots, years_fts):
 
     # Override aluminium net import for EU27: PRODCOM code 24421154 (alloy ingots) conflates
     # primary and secondary remelt ingots in PRODQNT, inflating apparent domestic production
-    # and driving the PRODCOM formula to 90.2% net import. The lever represents total net
-    # imports (primary + secondary combined) relative to total consumption. ERCST 2021 CBAM
-    # paper: EU27 relied on net imports for 48% of total aluminium metal consumption in 2019
-    # (13.2 Mt consumed − 6.7 Mt domestic [2 Mt primary + 4.7 Mt secondary] = 6.5 Mt net
-    # imported). https://ercst.org/wp-content/uploads/2021/08/The-aluminium-value-chain-and-implications-for-CBAM-design.pdf
+    # and driving the PRODCOM formula to 90.2% net import.
+    # ERCST 2021 CBAM paper: EU27 net imports of primary aluminium ingots ≈ 50% of primary
+    # requirements. Setting 0.48 as the override (primary net import share applied to total demand).
+    # https://ercst.org/wp-content/uploads/2021/08/The-aluminium-value-chain-and-implications-for-CBAM-design.pdf
     dm_trade_netshare.array[
         idx["EU27"], :, idx["material-net-import"], idx["aluminium"]
     ] = 0.48

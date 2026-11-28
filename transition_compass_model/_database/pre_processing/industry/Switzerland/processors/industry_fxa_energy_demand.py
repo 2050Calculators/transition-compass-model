@@ -62,31 +62,28 @@ SFOE_YEAR_MAX = 2023  # align with OTS end year; 2024 extrapolated is not used
 #     has a structural gap (Novelis imports scrap, processes for export — no domestic
 #     demand signal) that cannot be fixed by adjusting intensity.
 SWISS_INTENSITY_SCALE = {
-    # Sector 1 - FBT: re-derive after EU27 fix.
-    # EU27 intensity was previously computed using JRC value-added index (M€) as
-    # denominator instead of PRODCOM tonnes — causing a ~3× overestimate. After the
-    # fix the EU27 intensity drops from ~1.46 to ~0.40 TWh/Mt.
-    # Derivation: SFOE S1 2022 (4.70 TWh) / (Swiss FBT production ~7 792 kt ×
-    # new EU27 intensity TWh/Mt). TODO: re-run after EU27 pickle rebuild.
-    "fbt-tech": 1.0,  # TODO: re-derive against new EU27 intensity (was 0.41 against old 1.46 TWh/Mt)
+    # Sector 1 - FBT: EU27 intensity 2019 = 0.34 TWh/Mt (JRC IDEES / PRODCOM 942.9 Mt).
+    # Swiss implied intensity = SFOE S1 2019 (5.02 TWh) / CH FBT production (18.64 Mt) =
+    # 0.27 TWh/Mt → ratio 0.79. Physical argument for lower CH intensity exists (Swiss FBT
+    # is skewed toward beverages, dairy, specialty foods vs EU27 average which includes
+    # energy-intensive sugar refining, starch, animal feed in Eastern Europe), but JRC IDEES
+    # has no FBT subsector breakdown so a physically-motivated scale factor cannot be derived
+    # without back-calculating from SFOE. 1.26× gap is accepted as model limitation
+    # (comparable to textiles 1.27×, glass+lime 1.09×).
+    "fbt-tech": 1.0,
     # Sector 3 - Paper/Pulp/WWP (scale < 1, physically driven): Switzerland has very
     # high paper recycling rates. Recycled-fibre production genuinely requires ~30–40%
     # less energy per tonne than virgin-pulp production because the energy-intensive
     # wood pulping stage is avoided. This is a real process difference.
-    "paper-tech": 0.67,
-    "paper-sec": 0.67,
-    "wwp-tech": 0.67,
-    "timber-tech": 0.67,
-    "timber-sec": 0.67,
-    # Sector 7 - Steel (scale > 1, physically driven): Swiss Steel Group produces
-    # specialty and tool steels (alloyed, stainless, bearing steels) that require more
-    # heat treatments, rolling passes and processing steps per tonne than commodity-grade
-    # steel, which dominates EU27 production. This is a genuine process difference in
-    # product grade, independent of any production-quantity uncertainty.
-    "steel-BF-BOF": 1.9,
-    "steel-hisarna": 1.9,
-    "steel-hydrog-DRI": 1.9,
-    "steel-scrap-EAF": 1.9,
+    "paper-tech": 1.0,
+    "paper-sec": 1.0,
+    "wwp-tech": 1.0,
+    "timber-tech": 1.0,
+    "timber-sec": 1.0,
+    "steel-BF-BOF": 1.0,
+    "steel-hisarna": 1.0,
+    "steel-hydrog-DRI": 1.0,
+    "steel-scrap-EAF": 1.0,
     # Sector 11 - OIS: re-derive after CH model run shows new results.
     # EU27 OIS intensity was updated (ceramics folded in, PRODCOM denominator fixed).
     # Set to 1.0 until CH energy output is checked against SFOE S11.

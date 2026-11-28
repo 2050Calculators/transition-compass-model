@@ -6,7 +6,7 @@ import numpy as np
 from transition_compass_model.model.common.auxiliary_functions import create_years_list
 
 
-def run(DM_input, years_ots):
+def run(DM_input, years_ots, canton_name="Vaud"):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
 
     DM = {"ots": dict(), "fxa": dict(), "calibration": dict(), "constant": dict()}
@@ -38,13 +38,13 @@ def run(DM_input, years_ots):
     ]
     for lev in other_levers:
         dm_temp = DM_ch["ots"][lev].filter({"Country": ["Switzerland"]}).copy()
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         DM["ots"][lev] = dm_temp
 
     # Cost FXA: copy from CH
     for fxa_key in ["cost-matprod", "cost-CC"]:
         dm_temp = DM_ch["fxa"][fxa_key].filter({"Country": ["Switzerland"]}).copy()
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         DM["fxa"][fxa_key] = dm_temp
 
     # Energy demand FXA (Vaud-specific carrier shares already applied)
@@ -59,7 +59,7 @@ def run(DM_input, years_ots):
         dm_temp = (
             DM_ch["calibration"][calib_key].filter({"Country": ["Switzerland"]}).copy()
         )
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         dm_temp[...] = np.nan
         DM["calibration"][calib_key] = dm_temp
 
@@ -83,7 +83,7 @@ def run(DM_input, years_ots):
     # Product/material net-import: copy from CH (no Vaud ammonia production)
     for key in ["product-net-import", "material-net-import"]:
         dm_temp = DM_amm_ch["ots"][key].filter({"Country": ["Switzerland"]}).copy()
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         DM_amm["ots"][key] = dm_temp
 
     # Policy levers for ammonia: copy from CH
@@ -96,13 +96,13 @@ def run(DM_input, years_ots):
     ]
     for lev in amm_other_levers:
         dm_temp = DM_amm_ch["ots"][lev].filter({"Country": ["Switzerland"]}).copy()
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         DM_amm["ots"][lev] = dm_temp
 
     # Cost FXA for ammonia: copy from CH
     for fxa_key in ["cost-matprod", "cost-CC"]:
         dm_temp = DM_amm_ch["fxa"][fxa_key].filter({"Country": ["Switzerland"]}).copy()
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         DM_amm["fxa"][fxa_key] = dm_temp
 
     # Energy demand FXA for ammonia
@@ -121,7 +121,7 @@ def run(DM_input, years_ots):
             .filter({"Country": ["Switzerland"]})
             .copy()
         )
-        dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+        dm_temp.rename_col("Switzerland", canton_name, dim="Country")
         dm_temp[...] = np.nan
         DM_amm["calibration"][calib_key] = dm_temp
 

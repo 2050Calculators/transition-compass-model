@@ -425,15 +425,35 @@ def make_material_net_import_share(current_file_directory, dm_netimp, years_ots)
     # df_temp = dm_netimp_materials.filter({"Years" : [2017]}).write_df()
     # df_temp = pd.melt(df_temp, id_vars=["Country","Years"])
 
-    dm_netimp_materials[..., "copper"] = 0.98  # Switzerland produces almost no copper
-    dm_netimp_materials[..., "steel"] = (
-        0.50  # Swiss Steel Group produces ~1,000 kt specialty steel but the model
-        # cannot represent EAF (scrap-based) production as exogenous — scrap-EAF is
-        # endogenous (driven by Swiss EOL flows) and primary defaults to BF-BOF.
-        # Fixing production quantity alone would worsen emissions (BF-BOF emission
-        # factor on more production). Both tech mix and quantity are known limitations.
-    )
-    dm_netimp_materials[..., "aluminium"] = 0.90
+    # Aluminium: NI formula follows EU27 PRODCOM methodology:
+    #   NI = (imports − exports) / PRODQNT_demand
+    # where PRODQNT covers only unwrought ingot codes (24421130 + 24421154 → HS 7601).
+    # CH has no primary smelter and no meaningful secondary ingot casting → PRODQNT ≈ 0,
+    # so NI → 1.0 (domestic ingot production negligible, all demand import-dependent).
+    # Novelis Sierre (~350 kt/yr) produces semi-fabricates (HS 7606 rolled sheets), one
+    # level downstream of the ingot stage tracked by this NI. Its output is ~100% exported
+    # and its raw material inputs (rolling slabs, HS 7601.2000) are also imported — net
+    # contribution to domestic ingot balance ≈ zero. Novelis' rolling energy (~2.5 TWh,
+    # SFOE 2019) is therefore out-of-scope for this NI mechanism: a known CH gap.
+    # Cross-check: BAZG Swiss-Impex HS 7601, file Foreign_Trade_1795704059977.xlsx:
+    # 2019 imports 300 kt, exports 81 kt, net import 219 kt vs CDM demand ~157 kt
+    # → ratio 1.39 (>1 because Novelis rolling slab imports inflate the numerator).
+    # Set to 0.98 (fully import-dependent at ingot level; margin below 1 for stability).
+    dm_netimp_materials[..., "aluminium"] = 0.98
+
+    # Steel: two EAF producers — Swiss Steel AG (Emmenbrücke LU) and Stahl Gerlafingen AG
+    # (Gerlafingen SO) — produce crude steel from scrap only.
+    # Source: Worldsteel "World Steel in Figures 2020": CH crude steel production 2019 = 1,500 kt.
+    # CDM domestic demand ~830 kt → NI = 1 − (1500/830) = −0.807 → −0.81 (net exporter).
+    # https://worldsteel.org/wp-content/uploads/2020-World-Steel-in-Figures.pdf
+    dm_netimp_materials[..., "steel"] = -0.81
+
+    # Copper: CH has no meaningful copper smelter or refinery (Schmelzmetall AG at Gurtnellen
+    # produces only 2,400 t/yr copper alloys; Nexans Brugg and Brugg Cables do wire drawing
+    # only — they import wire rod). Set to 0.98 by analogy with aluminium (fully
+    # import-dependent). Source: USGS Minerals Yearbook 2019 (Switzerland).
+    # https://pubs.usgs.gov/myb/vol3/2019/myb3-2019-switzerland.pdf
+    dm_netimp_materials[..., "copper"] = 0.98
     dm_netimp_materials[..., "cement"] = (
         0.11  # net importer ~11%: 659 kt imports − 106 kt exports over 4,874 kt consumption (2019)
         # https://www.cemsuisse.ch/app/uploads/2020/05/Cemsuisse_Kennzahlen_2020_RZ.pdf p.4+10
@@ -664,14 +684,19 @@ def make_material_production(
         {"Categories1": ["fbt", "mae", "ois", "textiles", "wwp", "tra-equip"]}
     )
 
-    # cement-civil: 40% of Swiss cement production allocated to civil engineering
-    # (dams, bridges, industrial construction not captured in CDM buildings/transport).
-    # Civil fraction 40%: https://www.gcca.eu/resources/key-facts-figures
+    # cement-civil: 50% of Swiss cement production allocated to civil engineering
+    # (dams, tunnels, bridges, roads, rail — not captured in CDM buildings/transport).
+    # Civil fraction 50%: MatCH-Bau (Empa, commissioned by BAFU, 2016) reports Switzerland's
+    # Hochbau/Tiefbau construction material mass split as approximately 50/50, which is higher
+    # than the GCCA global average of 40% (https://www.gcca.eu/resources/key-facts-figures).
+    # Switzerland-specific source used in preference to global average given extensive alpine
+    # infrastructure (Gotthard/Ceneri base tunnels, hydropower dams, alpine road/rail network).
+    # MatCH-Bau source: https://www.empa.ch/documents/56122/728861/MatCH_Bericht_Bau_v8_161017.pdf
     # Production anchor 4321 kt (2019): Cemsuisse Kennzahlen 2020 p.4+10,
     # domestic deliveries 4215 kt + cement exports 106 kt (94.6% of 112 kt total exports):
     # https://www.cemsuisse.ch/app/uploads/2020/05/Cemsuisse_Kennzahlen_2020_RZ.pdf
     _CEMSUISSE_PRODUCTION_2019_KT = 4_321.0
-    _GCCA_CIVIL_FRACTION = 0.40
+    _GCCA_CIVIL_FRACTION = 0.50
     dm_cement_civil = dm_out.filter({"Categories1": ["cement"]}).copy()
     dm_cement_civil.rename_col("cement", "cement-civil", "Categories1")
     _io_cement_2019 = float(
