@@ -197,26 +197,6 @@ def compute_stock_fts(DM, years_ots, years_fts):
                 f"bld renovation {ti}: {not_renovated.sum():,.0f} m2 not renovated "
                 "(no stock left to renovate)"
             )
-        # TODO: alternative cap-and-scale fix to prevent negative renovation stock
-        # (mass-conserving). Discuss with colleagues before enabling.
-        # mask_negative = np.any(s_tm1_w_t + r_t < 0, axis=2, keepdims=True)
-        # if mask_negative.any():
-        #     ren_out = dm_renov_distr[
-        #         :, ti, "bld_renovation-redistribution-out", np.newaxis, :
-        #     ]
-        #     ren_in = dm_renov_distr[
-        #         :, ti, "bld_renovation-redistribution-in", np.newaxis, :
-        #     ]
-        #     with np.errstate(divide="ignore", invalid="ignore"):
-        #         max_out = np.where(arr_rr > 0, s_tm1_w_t / arr_rr + ren_in, ren_out)
-        #     ren_out_capped = np.minimum(ren_out, np.maximum(0.0, max_out))
-        #     total_out = np.nansum(ren_out, axis=-1, keepdims=True)
-        #     total_out_capped = np.nansum(ren_out_capped, axis=-1, keepdims=True)
-        #     scale = np.where(total_out > 0, total_out_capped / total_out, 1.0)
-        #     r_t_corrected = arr_rr * (ren_in * scale - ren_out_capped)
-        #     mask_expanded = mask_negative.repeat(r_t.shape[-1], axis=-1)
-        #     r_t = np.where(mask_expanded, r_t_corrected, r_t)
-
         # TOTAL: n_t = s(t) - s(t-1) + w(t) (without cat split), never negative.
         # If demand falls below the stock left after demolition, nothing is built
         # and the extra floor area is vacant (not heated). Vacancy is recomputed
@@ -386,6 +366,7 @@ def bld_floor_area_workflow(DM_floor_area, dm_lfs, cdm_const, years_ots, years_f
         - dm_bld_ots.array[:, :, idx["bld_floor-area_renovated"], ...]
     )
     arr_new = np.maximum(arr_new, 0)
+    arr_new[:, 0, ...] = arr_new[:, 1, ...]  # first OTS year has no t-1; copy next year
     dm_bld_ots.add(arr_new, dim="Variables", unit="m2", col_label="bld_floor-area_new")
 
     # SECTION FTS
