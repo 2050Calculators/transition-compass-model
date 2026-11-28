@@ -756,19 +756,9 @@ def run_ots(
     ###############################################################
     DM_buildings["ots"]["services-floor-area"] = dm_services_floor.copy()
 
-    ###############################################################
-    # FXA: heating energy calibration (proxy from Switzerland)
-    ###############################################################
-    dm_temp = DM_bld["fxa"]["heating-energy-calibration"].filter(
-        {"Country": ["Switzerland"]}
-    )
-    dm_temp.rename_col("Switzerland", "EU27", "Country")
-    country_missing = dm_heating_eff_cat.col_labels["Country"].copy()
-    country_missing.remove("EU27")
-    for c in country_missing:
-        dm_temp.add(dm_temp["EU27", ...], dim="Country", col_label=c)
-    dm_temp.sort("Country")
-    DM_buildings["fxa"]["heating-energy-calibration"] = dm_temp.copy()
+    # FXA: heating-energy-calibration omitted until CH preprocessing also writes it.
+    # Adding it here would create an EU27-only DM, breaking geo-consistency in the
+    # shared buildings.pickle. CH build_ots_pickle.py has the same section commented out.
 
     ###############################################################
     # OTS: floor intensity (space/cap + household size + nonres/cap)
