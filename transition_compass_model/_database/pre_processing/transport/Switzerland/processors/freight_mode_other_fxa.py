@@ -28,10 +28,13 @@ Marine      1 ship    — Placeholder (Switzerland landlocked)
 Renewal rate constants
 ----------------------
 1 / renewal_rate gives approximate fleet operational life in years.
-IWW 0.1559, aviation 0.1559 (≈ 6.4 yr) — from EU EUCALC transport module defaults.
-Rail 0.4095 (≈ 2.4 yr) — from EU EUCALC transport module defaults.
+Rail 0.029 (≈ 35 yr) — UIC 2024 Report on Combined Transport in Europe, p. 44.
+  https://uic.org/IMG/pdf/uic_uirr_report_2024-2.pdf
+IWW 0.020 (≈ 50 yr) — CCNR 2024 Annual Report on Inland Navigation in Europe, Ch. 6.
+  https://inland-navigation-market.org/wp-content/uploads/2024/10/CCNR_annual_report_EN_2024_WEB.pdf
+Aviation 0.033 (≈ 30 yr) — IATA, "The older cargo fleet hampers emissions reductions" (2022).
+  https://www.iata.org/en/iata-repository/publications/economic-reports/the-older-cargo-fleet-hampers-emissions-reductions/
 Marine >1 placeholder — never used in model (marine tkm = 0 for Switzerland).
-  EU Calculator project: https://www.european-calculator.eu/
 
 tkm-by-veh is identical across countries (vehicle productivity is not canton-
 specific). For Vaud, IWW tkm = 0 so the model computes fleet = 0/tkm-by-veh = 0.
@@ -42,18 +45,23 @@ from transition_compass_model.model.common.data_matrix_class import DataMatrix
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
+_FREIGHT_RAIL_WAGONS = 7_000  # SBB Cargo + other rail operators (SBB Annual Report)
+# https://company.sbb.ch/en/the-company/reports-and-key-figures/annual-report.html
+_WAGONS_PER_CONFIG = 63.2  # EU tkm-by-veh 104 206 628 / CH tkm-by-veh 1 648 600
+# https://doi.org/10.2760/26685 (JRC IDEES 2015, transport annex)
+
 _FLEET_SIZE = {
-    "rail": 7_000,
+    "rail": _FREIGHT_RAIL_WAGONS / _WAGONS_PER_CONFIG,
     "IWW": 4,
     "aviation": 12,
     "marine": 1,  # placeholder, Switzerland landlocked
 }
 
 _RENEWAL_RATE = {
-    "IWW": 0.1559,
-    "aviation": 0.1559,
-    "marine": 1.1559,  # >1 placeholder: marine tkm = 0 for Switzerland
-    "rail": 0.4095,
+    "IWW": 0.020,
+    "aviation": 0.033,
+    "marine": 1.040,  # >1 placeholder: marine tkm = 0 for Switzerland
+    "rail": 0.029,
 }
 
 _MODES_OTHER = ["IWW", "aviation", "marine", "rail"]
