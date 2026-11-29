@@ -509,12 +509,20 @@ def get_excel_file_sheets(file_url, local_filename):
     )
     df_index = df_index[1:]  # take the data less the header row
     sheet_fleet = list(
-        df_index.loc[df_index["Theme"] == "Moyens de transport: véhicules "].Sheet
+        df_index.loc[
+            df_index["Theme"].str.strip() == "Moyens de transport: véhicules"
+        ].Sheet
     )[0]
     sheet_passenger = list(
-        df_index.loc[df_index["Theme"] == "Personnes transportées"].Sheet
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes transportées", "Voyageurs transportés"])
+        ].Sheet
     )[0]
-    sheet_pkm = list(df_index.loc[df_index["Theme"] == "Personnes-kilomètres"].Sheet)[0]
+    sheet_pkm = list(
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes-kilomètres", "Voyageurs-kilomètres"])
+        ].Sheet
+    )[0]
     sheet_vkm = list(
         df_index.loc[
             df_index["Theme"]
@@ -653,8 +661,7 @@ def extract_public_passenger_fleet(df, years_ots):
     # Extract only the data we are interested in:
     # Electrique and Diesel here below refers to the engine type of rails
     vehicles_vars = [
-        "Voitures personnes (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
-        "Voitures personness (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
+        "Voitures voyageurs (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
         "Trolleybus",
         "Tram",
         "Autobus",
@@ -692,7 +699,7 @@ def extract_public_passenger_fleet(df, years_ots):
         "bus_CEV": ["Trolleybus"],
         "bus_ICE-diesel": ["Autobus"],
         "metrotram_mt": ["Tram"],
-        "rail_CEV": ["Voitures p"],
+        "rail_CEV": ["Voitures v"],
     }
     dm_fleet.groupby(map_cat, dim="Categories1", inplace=True)
     mask = dm_fleet.array == 0
