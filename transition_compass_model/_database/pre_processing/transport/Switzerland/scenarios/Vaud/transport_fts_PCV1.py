@@ -565,7 +565,7 @@ def run(DM_transport, country_list, years_ots, years_fts):
 if __name__ == "__main__":
     this_dir = os.path.dirname(os.path.abspath(__file__))
     file = os.path.join(
-        this_dir, "../../../../data/datamatrix/transport_wo_aviation.pickle"
+        this_dir, "../../../../../data/datamatrix/transport_wo_aviation.pickle"
     )
 
     with open(file, "rb") as handle:
