@@ -444,7 +444,6 @@ def run(dm_pkm, years_ots):
 
     file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36794628/master"
     # numéro OFS : su-f-11-TP-ZR
-    # https://www.bfs.admin.ch/asset/fr/36202624
     # Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées
     local_filename = os.path.join(this_dir, "../data/tra_public_transport.xlsx")
     DM_public = get_public_transport_data(file_url, local_filename, years_ots)

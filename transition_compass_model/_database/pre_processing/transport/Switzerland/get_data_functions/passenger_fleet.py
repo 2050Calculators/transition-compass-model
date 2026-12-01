@@ -705,12 +705,14 @@ def extract_public_passenger_fleet(df, years_ots):
     # Extract only the data we are interested in:
     # Electrique and Diesel here below refers to the engine type of rails
     vehicles_vars = [
-        "Voitures voyageurs (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
+        "Voitures personnes (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
+        "Voitures personness (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
         "Trolleybus",
         "Tram",
         "Autobus",
     ]
     df_pass_public_veh = df.loc[vehicles_vars].copy()
+
     df_pass_public_veh = df_pass_public_veh.apply(
         lambda col: pd.to_numeric(col, errors="coerce")
     )
@@ -743,7 +745,7 @@ def extract_public_passenger_fleet(df, years_ots):
         "bus_CEV": ["Trolleybus"],
         "bus_ICE-diesel": ["Autobus"],
         "metrotram_mt": ["Tram"],
-        "rail_CEV": ["Voitures v"],
+        "rail_CEV": ["Voitures p"],
     }
     dm_fleet.groupby(map_cat, dim="Categories1", inplace=True)
     mask = dm_fleet.array == 0
