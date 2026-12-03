@@ -21,7 +21,7 @@ from transition_compass_model.model.common.auxiliary_functions import (
 )
 
 
-def downscale_public_fleet_VD(dm_public_fleet, dm_pkm):
+def downscale_public_fleet_canton(dm_public_fleet, dm_pkm):
     dm_public_fleet.sort("Categories1")
     dm_public_pkm = dm_pkm.filter(
         {"Categories1": dm_public_fleet.col_labels["Categories1"]}
@@ -44,7 +44,11 @@ def downscale_public_fleet_VD(dm_public_fleet, dm_pkm):
 
 
 def compute_passenger_new_fleet(
-    agency_new_veh, dataflow_new_veh, file_new_veh_ots1, file_new_veh_ots2
+    agency_new_veh,
+    dataflow_new_veh,
+    file_new_veh_ots1,
+    file_new_veh_ots2,
+    file_new_bus,
 ):
     """
     Compute the new passenger fleet by technology for Switzerland and Vaud.
@@ -54,6 +58,8 @@ def compute_passenger_new_fleet(
         dataflow_new_veh (str): The Swiss Stats SDMX dataflow ID for the new vehicle registrations data.
         file_new_veh_ots1 (str): The path to the file containing new vehicle data for the first period.
         file_new_veh_ots2 (str): The path to the file containing new vehicle data for the second period.
+        file_new_bus (str): The path to the cache of new coaches and buses (2005 - now),
+            subtracted from "Passenger vehicles" (LDV).
 
     Returns:
         DataMatrix: dm_new_fleet_tech The computed passenger fleet by technology for Switzerland and Vaud.
@@ -127,6 +133,16 @@ def compute_passenger_new_fleet(
         agency_new_veh, dataflow_new_veh, file_new_veh_ots1
     )
     dm_new_fleet_tech_ots1.filter({"Country": country_list}, inplace=True)
+    # Coaches and buses are in the bus fleet: remove them from "Passenger vehicles".
+    # Before 2005 there is no split; new buses are about 0.2% of new LDV, so this is
+    # left as is.
+    dm_new_bus = get_data.get_new_fleet_by_tech_raw(
+        agency_new_veh,
+        dataflow_new_veh,
+        file_new_bus,
+        vehicle_types=get_data.BUS_VEHICLE_TYPES,
+    )
+    get_data.subtract_buses_from_passenger_vehicles(dm_new_fleet_tech_ots1, dm_new_bus)
     # Passenger new fleet Switzerland + Vaud: 2005 - new (by technology)
     dm_pass_new_fleet_tech_ots1, dm_new_tech = (
         get_data.extract_passenger_new_fleet_by_tech(dm_new_fleet_tech_ots1)
@@ -225,7 +241,7 @@ def get_public_transport_data(file_url, local_filename, years_ots):
         DF_dict["Passenger pkm"], years_ots
     )
     dm_public_demand_vkm = get_data.extract_public_passenger_vkm(
-        DF_dict["Passenger vkm"], years_ots
+        DF_dict["Passenger vkm"], years_ots, split_bus=True
     )
 
     DM_public = {
@@ -235,6 +251,100 @@ def get_public_transport_data(file_url, local_filename, years_ots):
     }
 
     return DM_public
+
+
+def build_bus_fleet_from_register(dm_public_fleet, dm_bus_register):
+    """Bus fleet = every registered bus and coach (FSO vehicle register) + trolleybuses.
+
+    "Bus" is any shared bus or coach, whoever owns it, so the fleet covers the same
+    vehicles as the bus pkm / vkm (FSO, coaches included).
+      - From 2005: register counts ("Coach, bus" + "Articulated bus", DF_MFZ_2) by
+        canton and technology.
+      - Before 2005: FSO public transport buses ("Autobus", table T4) times the 2005
+        ratio register / Autobus, split with the 2005 canton and technology shares.
+      - Trolleybus (CEV): FSO public transport (T4), not in the register. Kept as is.
+
+    Args:
+        dm_public_fleet (DataMatrix): public fleet (bus, metrotram, rail) by canton,
+            with bus "ICE-diesel" = FSO "Autobus" and bus "CEV" = trolleybus.
+        dm_bus_register (DataMatrix): registered buses by canton and technology
+            (get_data.get_fleet_bus), 2005 - now.
+    Returns:
+        DataMatrix: dm_public_fleet with the bus technologies replaced.
+    """
+    dm_reg = dm_bus_register.copy()
+    techs = dm_reg.col_labels["Categories1"]
+    for tech in techs:
+        if tech not in dm_public_fleet.col_labels["Categories2"]:
+            dm_public_fleet.add(np.nan, dim="Categories2", col_label=tech, dummy=True)
+    dm_public_fleet.sort("Country")
+    dm_reg.sort("Country")
+    if dm_reg.col_labels["Country"] != dm_public_fleet.col_labels["Country"]:
+        raise ValueError("Bus register and public fleet countries do not match")
+
+    years = dm_public_fleet.col_labels["Years"]
+    years_reg = dm_reg.col_labels["Years"]
+    first_year = years_reg[0]
+    years_before = [y for y in years if y < first_year]
+
+    # Register counts: Country x Years x Tech
+    arr_reg = dm_reg.array[:, :, 0, :]
+    # 2005 canton x technology shares of the Swiss register total
+    arr_2005 = arr_reg[:, 0, :]
+    tot_ch_2005 = arr_2005[dm_reg.idx["Switzerland"]].sum()
+    arr_share_2005 = arr_2005 / tot_ch_2005
+    # Swiss buses before 2005: FSO Autobus x (register / Autobus) in 2005
+    autobus_ch = dm_public_fleet[
+        "Switzerland", :, "tra_passenger_vehicle-fleet", "bus", "ICE-diesel"
+    ]
+    ratio = tot_ch_2005 / autobus_ch[years.index(first_year)]
+    i_before = [years.index(y) for y in years_before]
+    arr_before = (
+        autobus_ch[i_before][np.newaxis, :, np.newaxis]
+        * ratio
+        * arr_share_2005[:, np.newaxis, :]
+    )
+
+    idx = dm_public_fleet.idx
+    i_reg = [idx[y] for y in years_reg]
+    for t, tech in enumerate(techs):
+        dm_public_fleet.array[:, i_before, 0, idx["bus"], idx[tech]] = arr_before[
+            :, :, t
+        ]
+        dm_public_fleet.array[:, i_reg, 0, idx["bus"], idx[tech]] = arr_reg[:, :, t]
+    return dm_public_fleet
+
+
+def subtract_buses_from_LDV_stock(dm_pass_fleet, dm_public_fleet):
+    """Remove the registered buses and coaches from the LDV stock (in place).
+
+    FSO "Passenger vehicles" (counted as LDV) = minibuses + coaches and buses. The
+    coaches and buses are in the bus fleet (build_bus_fleet_from_register), so only
+    minibuses stay in LDV. All technologies except trolleybus (CEV) are removed.
+    """
+    dm_bus = dm_public_fleet.filter(
+        {
+            "Categories1": ["bus"],
+            "Country": dm_pass_fleet.col_labels["Country"],
+            "Years": dm_pass_fleet.col_labels["Years"],
+        }
+    )
+    for col in ["Country", "Years"]:
+        dm_pass_fleet.sort(col)
+        dm_bus.sort(col)
+    if dm_bus.col_labels["Years"] != dm_pass_fleet.col_labels["Years"]:
+        raise ValueError("Bus fleet and LDV fleet years do not match")
+    for tech in dm_bus.col_labels["Categories2"]:
+        if tech == "CEV" or tech not in dm_pass_fleet.col_labels["Categories2"]:
+            continue
+        arr_bus = np.nan_to_num(
+            dm_bus[:, :, "tra_passenger_vehicle-fleet", "bus", tech]
+        )
+        arr_ldv = dm_pass_fleet[:, :, "tra_passenger_vehicle-fleet", "LDV", tech]
+        dm_pass_fleet[:, :, "tra_passenger_vehicle-fleet", "LDV", tech] = np.maximum(
+            arr_ldv - arr_bus, 0
+        )
+    return dm_pass_fleet
 
 
 def run(dm_pkm, years_ots):
@@ -248,6 +358,8 @@ def run(dm_pkm, years_ots):
     Returns:
         dm_private_fleet (DataMatrix): DataMatrix of private passenger fleet data
         dm_public_fleet (DataMatrix): DataMatrix of public passenger fleet data
+        dm_public_vkm_bus (DataMatrix): FSO public transport vkm of Autobus and
+            Trolleybus (Switzerland)
     """
     this_dir = os.path.dirname(os.path.abspath(__file__))
 
@@ -268,8 +380,15 @@ def run(dm_pkm, years_ots):
     )
 
     # dm_new_tech is the number of new vehicles for new technologies (used to allocate "Other" category in dm_pass_fleet
+    file_new_bus = os.path.join(
+        this_dir, "../data/tra_new_fleet_bus_swiss_stats.pickle"
+    )
     dm_pass_new_fleet, dm_new_tech = compute_passenger_new_fleet(
-        agency_new_veh, dataflow_new_veh, file_new_veh_ots1, file_new_veh_ots2
+        agency_new_veh,
+        dataflow_new_veh,
+        file_new_veh_ots1,
+        file_new_veh_ots2,
+        file_new_bus,
     )
     dm_pass_new_fleet.filter({"Years": years_ots}, inplace=True)
     dm_new_tech.filter({"Years": years_ots}, inplace=True)
@@ -322,20 +441,51 @@ def run(dm_pkm, years_ots):
     # SECTION Vehicle fleet bus, rail, metrotram ots
     #### Passenger fleet by technology (stock) bus, rail, metrotram - Switzerland only
     # Note that this data are better for ots than
-    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/32253175/master"
-    # https://www.bfs.admin.ch/asset/fr/36202624
+
+    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36794628/master"
+    # numéro OFS : su-f-11-TP-ZR
     # Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées
     local_filename = os.path.join(this_dir, "../data/tra_public_transport.xlsx")
     DM_public = get_public_transport_data(file_url, local_filename, years_ots)
     dm_public_fleet = DM_public["public_fleet"].copy()
     dm_public_fleet.filter({"Years": years_ots}, inplace=True)
+    dm_public_fleet.sort("Country")
     #### Passenger fleet by technology (stock) bus, rail, metrotram - Downscale to Vaud
-    dm_public_fleet = downscale_public_fleet_VD(dm_public_fleet, dm_pkm)
+    dm_public_fleet = downscale_public_fleet_canton(dm_public_fleet, dm_pkm)
+    dm_public_fleet.sort("Country")
+
+    # Bus fleet = all registered buses and coaches + trolleybuses
+    file_bus = os.path.join(this_dir, "../data/tra_fleet_transport_vehicles.pickle")
+    dm_bus_register = get_data.get_fleet_bus(
+        file_bus, agency="CH1.MFZ_IVS", dataflow="DF_MFZ_2"
+    )
+    dm_public_fleet = build_bus_fleet_from_register(dm_public_fleet, dm_bus_register)
+    # ... which are then removed from LDV ("Passenger vehicles")
+    dm_pass_fleet = subtract_buses_from_LDV_stock(dm_pass_fleet, dm_public_fleet)
+
+    # BFS "Voitures voyageurs" counts individual carriages/EMU elements; model material-
+    # decomposition constants are calibrated against JRC EU representative train configs.
+    # Divide by the EU/CH util-rate ratio so all downstream computations (renewal-rate,
+    # waste, utilisation-rate) are in EU-equivalent config units.
+    # Rail:      EU util_rate 165 917 / CH util_rate 26 726 ≈ 6.2 carriages/config
+    #   https://doi.org/10.2760/26685 (JRC IDEES 2015, transport annex)
+    # Metrotram: EU util_rate 113 046 / CH util_rate 47 826 ≈ 2.4 cars/config
+    #   https://www.bfs.admin.ch/asset/fr/36202624 (BFS OFS su-f-11-TP-ZR)
+    _idx_pub = dm_public_fleet.idx
+    dm_public_fleet.array[:, :, :, _idx_pub["rail"], :] /= 6.2
+    dm_public_fleet.array[:, :, :, _idx_pub["metrotram"], :] /= 2.4
 
     dm_private_fleet = dm_pass_fleet
     dm_private_fleet.append(dm_pass_new_fleet, dim="Variables")
 
-    return dm_private_fleet, dm_public_fleet
+    # FSO public transport vkm of "Autobus" and "Trolleybus" (T5), used with the T1
+    # energy for the bus efficiency
+    dm_public_vkm_bus = DM_public["public_demand-vkm"].filter(
+        {"Categories1": ["autobus", "trolleybus"]}
+    )
+    dm_public_vkm_bus.filter({"Years": years_ots}, inplace=True)
+
+    return dm_private_fleet, dm_public_fleet, dm_public_vkm_bus
 
 
 if __name__ == "__main__":

@@ -11,7 +11,14 @@ from transition_compass_model._database.pre_processing.api_routines_CH import (
 from transition_compass_model._database.pre_processing.api_routines_swiss_stats import (
     get_data_api_swiss_stats,
 )
-from transition_compass_model._database.pre_processing.params import country_list
+from transition_compass_model._database.pre_processing.constants import (
+    CANTONS_LABEL_VARIANTS,
+    CANTONS_RENAME_TARGET,
+)
+from transition_compass_model._database.pre_processing.params import (
+    country_list,
+    years_ots,
+)
 from transition_compass_model._database.pre_processing.transport.Switzerland.get_data_functions import (
     utils as utils,
 )
@@ -23,7 +30,12 @@ from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
 
 #### New fleet Switzerland + Vaud: 2005 - now
-def get_new_fleet_by_tech_raw(agency, dataflow, file):
+def get_new_fleet_by_tech_raw(
+    agency,
+    dataflow,
+    file,
+    vehicle_types=("Passenger cars", "Passenger vehicles", "Motorcycles"),
+):
     # New fleet data are heavy, download them only once
     try:
         with open(file, "rb") as handle:
@@ -33,28 +45,16 @@ def get_new_fleet_by_tech_raw(agency, dataflow, file):
         fuel_types = [f for f in structure["UV_RV_FUEL"] if f != "Total"]
 
         filtering = {
-            "FREQ": "Annual",
-            "UV_RV_OWNER_TYPE": "Total",
-            "UV_RV_REGISTRATION_TYPE": "First registrations of new vehicles",
-            # FIXME: "Passenger vehicles" (buses/coaches/minibuses, SDMX code 200) is only
-            # included here to match the old STAT-TAB pipeline's regex-based ".*Passenger.*"
-            # grouping, which wrongly folded it into "LDV" alongside "Passenger cars" (code
-            # 100 - a sibling category, not a parent). Kept for a clean migration parity
-            # check against the old pipeline's output; drop it once parity is confirmed.
-            "UV_RV_VEHICLE_GROUP_AND_TYPE": [
-                "Passenger cars",
-                "Passenger vehicles",
-                # "Light motor vehicle",
-                # "Heavy motor vehicle",
-                "Motorcycles",
-            ],
+            "FREQ": ["Annual"],
+            "UV_RV_OWNER_TYPE": ["Total"],
+            "UV_RV_REGISTRATION_TYPE": ["First registrations of new vehicles"],
+            # "Passenger vehicles" (SDMX code 200) = minibuses + coaches and buses.
+            # It is counted as "LDV", and the coaches and buses ("Coach, bus",
+            # "Articulated bus", fetched separately) are then subtracted from it:
+            # they belong to the bus fleet (see extract_passenger_new_fleet_by_tech).
+            "UV_RV_VEHICLE_GROUP_AND_TYPE": list(vehicle_types),
             "UV_RV_FUEL": fuel_types,
-            "UV_HGDE_KT": [
-                "Total",
-                "Vaud",
-                "Fribourg",
-                "Schwyz",
-            ],  # "Total" = all of Switzerland
+            "UV_HGDE_KT": utils.swiss_stats_canton_filter(),  # "Total" = all of Switzerland
         }
 
         mapping_dim = {
@@ -77,7 +77,7 @@ def get_new_fleet_by_tech_raw(agency, dataflow, file):
         )
         if dm_new_fleet is None:
             raise ValueError(f"API returned None for {agency},{dataflow}")
-        dm_new_fleet.rename_col("Total", "Switzerland", dim="Country")
+        utils.rename_swiss_stats_cantons(dm_new_fleet)
         dm_new_fleet.sort("Years")
 
         current_file_directory = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +89,53 @@ def get_new_fleet_by_tech_raw(agency, dataflow, file):
 
 
 ### Passenger new fleet Switzerland + Vaud: 2005 - new
+BUS_VEHICLE_TYPES = ("Coach, bus", "Articulated bus")
+
+
+def subtract_buses_from_passenger_vehicles(dm_new_fleet, dm_new_bus):
+    """Remove new coaches and buses from "Passenger vehicles" (in place).
+
+    "Passenger vehicles" (SDMX code 200) = minibuses + coaches and buses. Coaches and
+    buses belong to the bus fleet, so only minibuses are left in it (counted as LDV).
+
+    Args:
+        dm_new_fleet (DataMatrix): raw new registrations, with "Passenger vehicles"
+            in Categories1 and the raw fuel labels in Categories2.
+        dm_new_bus (DataMatrix): raw new registrations of BUS_VEHICLE_TYPES, same
+            dimensions.
+    """
+    dm_bus = dm_new_bus.copy()
+    dm_bus.groupby(
+        {"Passenger vehicles": list(BUS_VEHICLE_TYPES)},
+        dim="Categories1",
+        inplace=True,
+    )
+    dm_bus.filter(
+        {
+            "Country": dm_new_fleet.col_labels["Country"],
+            "Years": dm_new_fleet.col_labels["Years"],
+        },
+        inplace=True,
+    )
+    # The API only returns fuels with data: add the missing ones as 0
+    missing = [
+        f
+        for f in dm_new_fleet.col_labels["Categories2"]
+        if f not in dm_bus.col_labels["Categories2"]
+    ]
+    if missing:
+        dm_bus.add(0.0, dim="Categories2", col_label=missing, dummy=True)
+    for col in ["Country", "Years", "Categories2"]:
+        dm_bus.sort(col)
+        dm_new_fleet.sort(col)
+    if dm_bus.col_labels["Categories2"] != dm_new_fleet.col_labels["Categories2"]:
+        raise ValueError("Bus and passenger new fleet fuels do not match")
+    arr_bus = np.nan_to_num(dm_bus[:, :, :, "Passenger vehicles", :])
+    arr_pv = np.nan_to_num(dm_new_fleet[:, :, :, "Passenger vehicles", :])
+    dm_new_fleet[:, :, :, "Passenger vehicles", :] = np.maximum(arr_pv - arr_bus, 0)
+    return dm_new_fleet
+
+
 def extract_passenger_new_fleet_by_tech(dm_new_fleet):
     # Sum all months
     dm_new_fleet.groupby(
@@ -98,9 +145,8 @@ def extract_passenger_new_fleet_by_tech(dm_new_fleet):
     # The raw data is already fetched filtered to just these vehicle-type categories
     # (see get_new_fleet_by_tech_raw), so just rename them to the transport module's labels
     dm_pass_new_fleet = dm_new_fleet.copy()
-    # FIXME: "Passenger vehicles" (buses/coaches/minibuses) should not count as LDV - see
-    # FIXME in get_new_fleet_by_tech_raw. Drop it from this list once migration parity
-    # against the old pipeline's output is confirmed.
+    # "Passenger vehicles" is counted as LDV once its coaches and buses are removed
+    # (see subtract_buses_from_passenger_vehicles): what is left is minibuses.
     dm_pass_new_fleet.groupby(
         {
             "LDV": ["Passenger cars", "Passenger vehicles"],
@@ -229,12 +275,7 @@ def get_passenger_stock_fleet_by_tech_raw(agency: str, dataflow: str, file: str)
         car_age_list = ["Total"]
 
         filtering = {
-            "UV_HGDE_KT": [
-                "Total",
-                "Vaud",
-                "Fribourg",
-                "Schwyz",
-            ],
+            "UV_HGDE_KT": utils.swiss_stats_canton_filter(),
             "TIME_PERIOD": structure["TIME_PERIOD"],
             "UV_RV_VEHICLE_AGE": car_age_list,
             "UV_RV_VEHICLE_GROUP_AND_TYPE": passenger_cat,
@@ -262,7 +303,7 @@ def get_passenger_stock_fleet_by_tech_raw(agency: str, dataflow: str, file: str)
         if dm_fleet is None:
             raise ValueError(f"API returned None for {agency},{dataflow}")
 
-        dm_fleet.rename_col("Total_Country", "Switzerland", dim="Country")
+        utils.rename_swiss_stats_cantons(dm_fleet)
         dm_fleet.sort("Years")
 
         current_file_directory = os.path.dirname(os.path.abspath(__file__))
@@ -308,7 +349,7 @@ def get_passenger_stock_fleet_by_tech_raw(agency: str, dataflow: str, file: str)
 def get_passenger_stock_fleet_by_tech_raw_local_archive(table_id, file):
     # New fleet data are heavy, download them only once
     try:
-        with open(file + "f", "rb") as handle:
+        with open(file, "rb") as handle:
             dm_fleet = pickle.load(handle)
     except OSError:
         translation_fuels = {
@@ -322,11 +363,17 @@ def get_passenger_stock_fleet_by_tech_raw_local_archive(table_id, file):
             "Vor 1960": "Before 1960",
             "Unbekannt": "Unknown",
         }
-        translation_country = {
-            "Schweiz": "Switzerland",
-            "Vaud": "Vaud",
-            "Fribourg / Freiburg": "Fribourg",
-        }
+        # BFS short canton labels (e.g. "Bern / Berne", "Basel-Stadt", "Zürich") to the
+        # country_list names, using the same label sets as rename_cantons()
+        short_to_name = dict(
+            zip(CANTONS_LABEL_VARIANTS["short"], CANTONS_RENAME_TARGET, strict=True)
+        )
+        df_cantons = pd.read_csv(f"data/{table_id}.csv", sep=";", header=1)["Jahr"]
+        translation_country = {"Schweiz": "Switzerland"}
+        for label in df_cantons.dropna().unique():
+            short = label.split(" /")[0].replace("-", " ")
+            if short in short_to_name:
+                translation_country[label] = short_to_name[short]
         translation_vehicle_type = {
             "> Personenwagen": "> Passenger cars",
             "> Sachentransportfahrzeuge": "> Goods transport vehicles",
@@ -387,6 +434,9 @@ def get_passenger_stock_fleet_by_tech_raw_local_archive(table_id, file):
 
         # Create datamatrix
         dm_fleet = DataMatrix.create_from_df(df_pivot, num_cat=2)
+        with open(file, "wb") as handle:
+            pickle.dump(dm_fleet, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
     # Group all vehicles independently of immatriculation data
     dm_fleet.groupby(
         {"tra_passenger_vehicle-fleet": ".*"}, dim="Variables", regex=True, inplace=True
@@ -503,12 +553,20 @@ def get_excel_file_sheets(file_url, local_filename):
     )
     df_index = df_index[1:]  # take the data less the header row
     sheet_fleet = list(
-        df_index.loc[df_index["Theme"] == "Moyens de transport: véhicules "].Sheet
+        df_index.loc[
+            df_index["Theme"].str.strip() == "Moyens de transport: véhicules"
+        ].Sheet
     )[0]
     sheet_passenger = list(
-        df_index.loc[df_index["Theme"] == "Voyageurs transportés"].Sheet
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes transportées", "Voyageurs transportés"])
+        ].Sheet
     )[0]
-    sheet_pkm = list(df_index.loc[df_index["Theme"] == "Voyageurs-kilomètres"].Sheet)[0]
+    sheet_pkm = list(
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes-kilomètres", "Voyageurs-kilomètres"])
+        ].Sheet
+    )[0]
     sheet_vkm = list(
         df_index.loc[
             df_index["Theme"]
@@ -533,6 +591,101 @@ def get_excel_file_sheets(file_url, local_filename):
     return DF_dict
 
 
+def get_fleet_bus(file, agency="CH1.MFZ_IVS", dataflow="DF_MFZ_2"):
+    """Extract data from the dataset Stock of passenger transport vehicles by technical characteristics
+    Returns:
+        dm_bus_fleet: dm with the bus type  as variable and the fuel as Categories 1
+    """
+    # New fleet data are heavy, download them only once
+    try:
+        with open(file, "rb") as handle:
+            dm_fleet_bus = pickle.load(handle)
+    except OSError:
+        structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
+
+        cantons_list = country_list
+        d = {
+            "Switzerland": "Total",
+            "Basel Landschaft": "Basel-Landschaft",
+            "Basel Stadt": "Basel-Stadt",
+        }
+
+        cantons_list = [d.get(v, v) for v in country_list]
+
+        vehicle_type_list = ["Coach, bus", "Articulated bus"]
+        fuel_list = [fuel for fuel in structure["UV_RV_FUEL"] if fuel != "Total"]
+        filtering = {
+            "FREQ": "Annual",
+            "UV_RV_VEHICLE_TYPE": vehicle_type_list,
+            "UV_RV_SEATS": ["Total"],
+            "UV_RV_STANDING_PLACES": ["Total"],
+            "UV_RV_BODY_SHAPE": ["Total"],
+            "UV_RV_FUEL": fuel_list,
+            "UV_HGDE_KT": cantons_list,  # "Total" = all of Switzerland
+        }
+
+        mapping_dim = {
+            "Country": "UV_HGDE_KT",
+            "Years": "TIME_PERIOD",
+            "Variables": "UV_RV_VEHICLE_TYPE",
+            "Categories1": "UV_RV_FUEL",
+        }
+
+        # Extract new fleet (already annual, unlike the old STAT-TAB source which was
+        # monthly-only and had to be summed across all 12 months to get yearly totals)
+        dm_fleet_bus = get_data_api_swiss_stats(
+            agency,
+            dataflow,
+            mode="extract",
+            filter=filtering,
+            mapping_dims=mapping_dim,
+            units=["number"] * len(vehicle_type_list),
+        )
+        if dm_fleet_bus is None:
+            raise ValueError(f"API returned None for {agency},{dataflow}")
+        dm_fleet_bus.rename_col("Total_Country", "Switzerland", dim="Country")
+        dm_fleet_bus.sort("Years")
+
+        current_file_directory = os.path.dirname(os.path.abspath(__file__))
+        f = os.path.join(current_file_directory, file)
+        with open(f, "wb") as handle:
+            pickle.dump(dm_fleet_bus, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+    # Number of registered buses and coaches (all owners), by canton and technology.
+    # The register has no trolleybuses: they are added from the FSO public transport
+    # statistics (see build_bus_fleet_from_register in passenger_fleet_pipeline).
+    dm_fleet_bus = dm_fleet_bus.groupby(
+        {"tra_passenger_vehicle-fleet": dm_fleet_bus.col_labels["Variables"]},
+        dim="Variables",
+        inplace=False,
+    ).copy()
+    utils.rename_swiss_stats_cantons(dm_fleet_bus)
+    # "Other" (7-34 vehicles in Switzerland) is counted as diesel
+    dict_tech = {
+        "FCEV": ["Fuel cell electric vehicle (FCEV)"],
+        "BEV": ["Battery electric vehicle (BEV)"],
+        "ICE-diesel": [
+            "Diesel: conventional",
+            "Diesel: hybrid electric vehicle (HEV)",
+            "Other",
+        ],
+        "ICE-gasoline": [
+            "Petrol: conventional",
+            "Petrol: hybrid electric vehicle (HEV)",
+        ],
+        "PHEV-gasoline": ["Plug-in hybrid electric vehicle (PHEV): petrol"],
+        "ICE-gas": ["Gas (mono- and bi-fuel)"],
+    }
+    dm_fleet_bus.groupby(dict_tech, dim="Categories1", regex=False, inplace=True)
+    dm_fleet_bus.array = np.nan_to_num(dm_fleet_bus.array)
+
+    years_in = [y for y in years_ots if y in dm_fleet_bus.col_labels["Years"]]
+    dm_fleet_bus.filter({"Years": years_in, "Country": country_list}, inplace=True)
+    dm_fleet_bus.sort("Country")
+    dm_fleet_bus.sort("Categories1")
+    return dm_fleet_bus
+
+
 def extract_public_passenger_fleet(df, years_ots):
     # Change headers
     new_header = df.iloc[2]
@@ -552,12 +705,14 @@ def extract_public_passenger_fleet(df, years_ots):
     # Extract only the data we are interested in:
     # Electrique and Diesel here below refers to the engine type of rails
     vehicles_vars = [
-        "Voitures voyageurs (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
+        "Voitures personnes (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
+        "Voitures personness (voitures de commande isolées, automotrices et éléments de rames automotrices inclus)",
         "Trolleybus",
         "Tram",
         "Autobus",
     ]
     df_pass_public_veh = df.loc[vehicles_vars].copy()
+
     df_pass_public_veh = df_pass_public_veh.apply(
         lambda col: pd.to_numeric(col, errors="coerce")
     )
@@ -590,7 +745,7 @@ def extract_public_passenger_fleet(df, years_ots):
         "bus_CEV": ["Trolleybus"],
         "bus_ICE-diesel": ["Autobus"],
         "metrotram_mt": ["Tram"],
-        "rail_CEV": ["Voitures v"],
+        "rail_CEV": ["Voitures p"],
     }
     dm_fleet.groupby(map_cat, dim="Categories1", inplace=True)
     mask = dm_fleet.array == 0
@@ -698,7 +853,10 @@ def extract_public_passenger_pkm(df, years_ots):
     return dm
 
 
-def extract_public_passenger_vkm(df, years_ots):
+def extract_public_passenger_vkm(df, years_ots, split_bus=False):
+    """FSO public transport vkm (table T5). With split_bus, "Autobus" and
+    "Trolleybus" are kept apart (as "autobus" and "trolleybus") instead of being
+    grouped as "bus"."""
     # Change headers
     new_header = df.iloc[2]
     new_header.values[0] = "Variables"
@@ -752,6 +910,10 @@ def extract_public_passenger_vkm(df, years_ots):
         "metrotram": ["Tram"],
         "rail": ["Chemins de fer", "Chemins de fer à crémaillère"],
     }
+    if split_bus:
+        del cat_map["bus"]
+        cat_map["autobus"] = ["Autobus"]
+        cat_map["trolleybus"] = ["Trolleybus"]
     dm.groupby(cat_map, dim="Categories1", inplace=True)
     mask = dm.array == 0
     dm.array[mask] = np.nan

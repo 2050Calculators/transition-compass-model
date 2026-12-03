@@ -36,6 +36,14 @@ def create_emissions_factors_cdm(emis, mapping_cat):
 def run():
     # SECTION Emission factors - constants
     # region Literature on emissions factors
+    # CO2 for diesel, gasoline, gas and marinefueloil: Swiss GHG inventory values from
+    # FOEN (BAFU), Faktenblatt "CO2-Emissionsfaktoren des Treibhausgasinventars der
+    # Schweiz", January 2026
+    # https://www.bafu.admin.ch/dam/de/sd-web/NlGIhzJ8OW0t/CO2_Emissionsfaktoren_THG_Inventar.pdf
+    #   Table 1: Benzin 73.8, Diesel 73.3, Schweröl 77.0 t CO2/TJ (used from 2013 on)
+    #   Table 2: Erdgas 55.9 t CO2/TJ (2025 value; it varies 55.9-56.5 since 2013)
+    # The FOEN sheet gives CO2 only. CH4 and N2O, and all aviation factors (kerosene,
+    # SAF, H2), still come from IPCC 2006 as below.
     # Source cited in EUCalc doc
     # CO2 emissions from table 3.2.1 "Road transport default CO2 emission factors and uncertainty ranges"
     # CH4 and N2O emissions from table 3.2.2 "Road transport N2O and CH4 default emission factors and uncertainty ranges"
@@ -45,16 +53,33 @@ def run():
     # For kerosene (aviation) we use Table 3.6.4 (CO2) and 3.6.5 (CH4, N2O)
     # https://www.ipcc-nggip.iges.or.jp/public/2006gl/pdf/2_Volume2/V2_3_Ch3_Mobile_Combustion.pdf
     # Similar values can be found in the National Inventory Document of Switzerland 2024 (Table 3-13).
+    # SAF and H2 (aviation only): the CO2 released by burning SAF was taken from the air,
+    # so its net CO2 is ~0 (same convention as road biofuels). The values below are not
+    # combustion CO2 but the non-CO2 effect of burning fuel at cruise altitude (contrails,
+    # contrail cirrus, NOx, water vapour), expressed as CO2-equivalent and stored in the
+    # CO2 row:
+    #   SAF = 2/3 of kerosene CO2, close to the GWP100 non-CO2/CO2 ratio of ~0.7 for
+    #         aviation (Lee et al. 2021), slightly lower because SAF emits less soot.
+    #   H2  = 1/4 of SAF: no soot and lower NOx, residual contrail effect.
+    # Fossil kerosene carries its combustion CO2 only (no non-CO2 term), so the benefit
+    # of SAF and H2 over kerosene is understated. Do not apply SAF/H2 factors outside
+    # aviation (e.g. road FCEV has no direct emissions).
     # endregion
     # Emission factors in kg/TJ
     emis = {
         "CO2": {
-            "diesel": 74100,
-            "gas": 56100,
-            "gasoline": 69300,
+            "diesel": 73300,  # FOEN 2026, Diesel
+            "gas": 55900,  # FOEN 2026, Erdgas (2025)
+            "gasoline": 73800,  # FOEN 2026, Benzin
             "kerosene": 73.3 * 1000,
-            "marinefueloil": 77400,
+            "marinefueloil": 77000,  # FOEN 2026, Schweröl
             "SAF": 73.3 * (2 / 3) * 1000,
+            # FIXME: H2 direct combustion CO2 = 0 (H2 + O2 → H2O, no CO2 produced).
+            # Current value (kerosene × 2/3 × 0.25 = 12.2 g/MJ) has no sourced basis —
+            # it approximates blue H2 upstream emissions but is not derived from literature.
+            # Decision needed: direct combustion (→ 0) or lifecycle (→ sourced value per H2 pathway).
+            # Note: in workflows.py both FCEV and H2-ICE are grouped into "hydrogen" fuel before
+            # this factor is applied, so the fix must cover both vehicle types.
             "H2": 73.3 * (2 / 3) * 0.25 * 1000,
         },
         "CH4": {

@@ -4,11 +4,11 @@ import pickle
 from transition_compass_model.model.common.auxiliary_functions import create_years_list
 
 
-def run(years_ots, years_fts):
-    """Return energy-demand FXA for Vaud — same per-unit intensities as CH.
+def run(years_ots, years_fts, canton_name="Vaud"):
+    """Return energy-demand FXA for a canton — same per-unit intensities as CH.
 
-    Vaud industry uses the same production technologies as Switzerland overall,
-    so energy intensity (TWh/Mt of material) is identical. Vaud-specific production
+    Canton industry uses the same production technologies as Switzerland overall,
+    so energy intensity (TWh/Mt of material) is identical. Canton-specific production
     volumes are handled separately in fxa/prod.
     """
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
@@ -24,14 +24,14 @@ def run(years_ots, years_fts):
         .filter({"Country": ["Switzerland"]})
         .copy()
     )
-    dm_excl_ch.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_excl_ch.rename_col("Switzerland", canton_name, dim="Country")
 
     dm_feed_ch = (
         DM_ch["fxa"]["energy-demand-feedstock"]
         .filter({"Country": ["Switzerland"]})
         .copy()
     )
-    dm_feed_ch.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_feed_ch.rename_col("Switzerland", canton_name, dim="Country")
 
     ammonia_pickle = os.path.join(
         current_file_directory, "../../../../data/datamatrix/ammonia.pickle"
@@ -44,14 +44,14 @@ def run(years_ots, years_fts):
         .filter({"Country": ["Switzerland"]})
         .copy()
     )
-    dm_excl_amm.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_excl_amm.rename_col("Switzerland", canton_name, dim="Country")
 
     dm_feed_amm = (
         DM_amm["fxa"]["energy-demand-feedstock"]
         .filter({"Country": ["Switzerland"]})
         .copy()
     )
-    dm_feed_amm.rename_col("Switzerland", "Vaud", dim="Country")
+    dm_feed_amm.rename_col("Switzerland", canton_name, dim="Country")
 
     return {
         "industry": {

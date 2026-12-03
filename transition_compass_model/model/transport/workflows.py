@@ -8,6 +8,55 @@ from transition_compass_model.model.common.constant_data_matrix_class import (
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
 
+def vkm_share_by_tech(dm_tech, dm_vkm_adj_factor=None):
+    """vkm share by tech [Country, Years, Categories1, Categories2].
+
+    Without a factor, this is the fleet share by tech (every vehicle of a mode
+    drives the same km per year). With the factor computed in preprocessing
+    (processors/transport_vkm_adj_factor.py), the fleet share is multiplied by
+    f[mode, tech] and renormalised per mode, so total vkm by mode is unchanged.
+    Countries / years / modes / techs missing from the factor DM (e.g. EU27) get
+    f = 1, i.e. vkm share = fleet share.
+    """
+    arr_share = dm_tech[:, :, "tra_passenger_technology-share_fleet", :, :].copy()
+    if dm_vkm_adj_factor is None:
+        return arr_share
+
+    var = dm_vkm_adj_factor.col_labels["Variables"][0]
+    labels_t = dm_tech.col_labels
+    labels_f = dm_vkm_adj_factor.col_labels
+    idx_t = dm_tech.idx
+    idx_f = dm_vkm_adj_factor.idx
+    countries = [c for c in labels_f["Country"] if c in labels_t["Country"]]
+    years = [y for y in labels_f["Years"] if y in labels_t["Years"]]
+    modes = [m for m in labels_f["Categories1"] if m in labels_t["Categories1"]]
+    techs = [t for t in labels_f["Categories2"] if t in labels_t["Categories2"]]
+
+    arr_f = np.ones_like(arr_share)
+    if countries and years and modes and techs:
+        ix_t = np.ix_(
+            [idx_t[c] for c in countries],
+            [idx_t[y] for y in years],
+            [idx_t[m] for m in modes],
+            [idx_t[t] for t in techs],
+        )
+        ix_f = np.ix_(
+            [idx_f[c] for c in countries],
+            [idx_f[y] for y in years],
+            [idx_f[var]],
+            [idx_f[m] for m in modes],
+            [idx_f[t] for t in techs],
+        )
+        arr_f[ix_t] = dm_vkm_adj_factor.array[ix_f][:, :, 0, :, :]
+
+    arr_w = np.nan_to_num(arr_share) * arr_f
+    arr_sum = arr_w.sum(axis=-1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        arr_adj = np.where(arr_sum > 0, arr_w / arr_sum, arr_share)
+    # keep NaN where the fleet share was NaN (same behaviour as before)
+    return np.where(np.isnan(arr_share), np.nan, arr_adj)
+
+
 def passenger_fleet_energy(
     DM_passenger: DataMatrix,
     dm_lfs: DataMatrix,
@@ -126,11 +175,12 @@ def passenger_fleet_energy(
     )
     dm_demand_vkm.sort(dim="Categories1")
     dm_tech.sort(dim="Categories1")
-    idx_t = dm_tech.idx
-    tmp = (
-        dm_demand_vkm.array[:, :, 0, :, np.newaxis]
-        * dm_tech.array[:, :, idx_t["tra_passenger_technology-share_fleet"], ...]
+    # vkm by tech = vkm by mode x vkm share by tech, where the vkm share is the fleet
+    # share corrected by the EP2050 adjustment factor (if available)
+    arr_vkm_share = vkm_share_by_tech(
+        dm_tech, DM_passenger.get("passenger_vkm-adj-factor")
     )
+    tmp = dm_demand_vkm.array[:, :, 0, :, np.newaxis] * arr_vkm_share
     dm_tech.add(
         tmp, dim="Variables", col_label="tra_passenger_transport-demand-vkm", unit="km"
     )
@@ -270,6 +320,10 @@ def passenger_fleet_energy(
         regex=True,
         inplace=True,
     )
+    # FIXME: FCEV (fuel cell, zero direct CO2) and H2-ICE (H2 combustion, zero direct CO2)
+    # are both grouped into "hydrogen" here, and the cp_tra_emission-factor "H2" value
+    # (currently non-zero) is applied to their combined energy demand — see
+    # passenger_emission_factors.py for the pending decision on that factor.
     dm_energy.groupby(
         {
             "diesel": ".*-diesel",
@@ -532,17 +586,41 @@ def freight_fleet_energy(DM_freight, DM_other, cdm_const, years_setting):
         tmp_3, col_label="tra_freight_new-vehicles", dim="Variables", unit="number"
     )
     del tmp_1, tmp_2, tmp_3
-    #
+    # Future fleet by technology: same stock-flow as passenger. Vehicles bought at
+    # t - lifetime are retired at t, with the efficiency they had when new.
+    # Lifetime [years] = 1 / renewal-rate, the same for all technologies of a mode.
+    rr = dm_mode[:, :, "tra_freight_renewal-rate", :]
+    lifetime = np.divide(
+        1.0, rr, out=np.full_like(rr, np.nan, dtype=float), where=rr > 0
+    )
+    dm_tech.add(
+        np.repeat(
+            lifetime[..., np.newaxis], len(dm_tech.col_labels["Categories2"]), -1
+        ),
+        dim="Variables",
+        col_label="tra_freight_vehicle-lifetime",
+        unit="years",
+    )
+    # compute_stock_from_lifetime rebuilds the fleet by technology from dm_mode
+    dm_tech.drop(dim="Variables", col_label="tra_freight_vehicle-fleet")
     cols = {
-        "renewal-rate": "tra_freight_renewal-rate",
-        "tot": "tra_freight_vehicle-fleet",
+        "lifetime": "tra_freight_vehicle-lifetime",
+        "stock": "tra_freight_vehicle-fleet",
         "waste": "tra_freight_vehicle-waste",
         "new": "tra_freight_new-vehicles",
-        "tech_tot": "tra_freight_technology-share_fleet",
-        "eff_tot": "tra_freight_vehicle-efficiency_fleet",
-        "eff_new": "tra_freight_vehicle-efficiency_new",
+        "tech-new": "tra_freight_technology-share_new",
+        "tech-stock": "tra_freight_technology-share_fleet",
+        "eff-stock": "tra_freight_vehicle-efficiency_fleet",
+        "eff-new": "tra_freight_vehicle-efficiency_new",
     }
-    utils.compute_fts_tech_split(dm_mode, dm_tech, cols, years_setting)
+    dm_tech = utils.compute_stock_from_lifetime(
+        dm_mode, dm_tech, var_names=cols, years_setting=years_setting
+    )
+    dm_tech.drop(dim="Variables", col_label="tra_freight_vehicle-lifetime")
+    # New vehicles and waste by mode change in future years: update dm_mode
+    i_fts = dm_mode.col_labels["Years"].index(years_setting[1]) + 1
+    for var in [cols["new"], cols["waste"]]:
+        dm_mode[:, i_fts:, var, :] = np.nansum(dm_tech[:, i_fts:, var, :, :], axis=-1)
 
     # Extract freight transport demand vkm for road and tkm for others, join and compute transport demand by technology
     dm_demand_km = dm_mode_road.filter(
@@ -698,6 +776,10 @@ def freight_fleet_energy(DM_freight, DM_other, cdm_const, years_setting):
         regex=True,
         inplace=True,
     )
+    # FIXME: FCEV (fuel cell, zero direct CO2) and H2-ICE (H2 combustion, zero direct CO2)
+    # are both grouped into "hydrogen" here, and the cp_tra_emission-factor "H2" value
+    # (currently non-zero) is applied to their combined energy demand — see
+    # passenger_emission_factors.py for the pending decision on that factor.
     dm_energy.groupby(
         {
             "diesel": ".*-diesel",
@@ -780,8 +862,10 @@ def freight_fleet_energy(DM_freight, DM_other, cdm_const, years_setting):
     cdm_const.rename_col("ICE-diesel", "diesel", dim="Categories2")
     cdm_const.rename_col("ICE-gasoline", "gasoline", dim="Categories2")
     cdm_const.rename_col("ICE-gas", "gas", dim="Categories2")
-    cdm_const.rename_col("H2", "hydrogen", dim="Categories2")
-    cdm_const.drop(col_label="SAF", dim="Categories2")
+    # SAF and H2 factors are aviation altitude effects (see passenger_emission_factors.py).
+    # Freight aircraft run on kerosene blends only, and road FCEV hydrogen has no direct
+    # emissions, so neither factor applies here.
+    cdm_const.drop(col_label=["SAF", "H2"], dim="Categories2")
     cdm_const.array = cdm_const.array * 3.6e9
     cdm_const.units["cp_tra_emission-factor"] = "g/TWh"
 
@@ -891,6 +975,11 @@ def dummy_tra_infrastructure_workflow(dm_pop, lever_setting):
     country_overrides = {
         "Switzerland": (71_500, 5_317, 500),  # BFS roads, BAV rail, approx trolleybus
         "Vaud": (10_500, 510, 90),  # SCRIS roads, approx rail, Lausanne TL
+        "EU27": (
+            5_000_000,
+            150_000,
+            2_000,
+        ),  # Eurostat road_if ~5M km, rail_if_tracks ~150K km, approx trolleybus
     }
     for country, (road_km, rail_km, trolley_km) in country_overrides.items():
         if country in dm_pop.col_labels["Country"]:
