@@ -2,8 +2,13 @@ import os
 import pickle
 
 import numpy as np
-from _database.pre_processing.api_routine_Eurostat import get_data_api_eurostat
 
+from transition_compass_model._database.pre_processing.api_routine_Eurostat import (
+    get_data_api_eurostat,
+)
+from transition_compass_model._database.pre_processing.update_baseyear import (
+    update_module,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     eurostat_iso2_dict,
@@ -488,6 +493,10 @@ DM_lfs["ots"]["pop"]["lfs_population_"] = dm_pop_tot
 for lev in range(4):
     lev = lev + 1
     DM_lfs["fts"]["pop"]["lfs_population_"][lev] = dict_dm_pop_fts_tot[lev]
+
+# Move base year 2023 -> 2025 (2025 = level 1 forecast, 2024 interpolated), as the
+# model pickle is on base year 2025. lifestyles_allcountries.pickle stays on 2023.
+DM_lfs = update_module(DM_lfs)
 
 # save
 current_file_directory = os.getcwd()
