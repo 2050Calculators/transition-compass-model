@@ -152,6 +152,10 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
         unit="pkm/vkm",
     )
     dm_occupancy = dm_km.filter({"Variables": ["tra_passenger_occupancy"]})
+    # Cantons take the Swiss occupancy, as in the ots: their ots occupancy is the Swiss
+    # one, so the canton pkm/vkm ratio of two independent fits drifts (Schwyz tram 96)
+    idx = dm_occupancy.idx
+    dm_occupancy.array[...] = dm_occupancy.array[idx["Switzerland"], ...]
 
     DM_transport_wo_aviation["fts"]["passenger_occupancy"] = dict()
     for lev in range(4):
