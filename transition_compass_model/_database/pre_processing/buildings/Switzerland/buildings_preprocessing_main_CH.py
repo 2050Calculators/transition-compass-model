@@ -18,6 +18,7 @@ from scenarios.build_fts_PCV_LVLEne_pickle import run as fts_PCV_run
 from scenarios.build_fts_technical_limit_pickle import run as fts_techno_run
 from scenarios.build_fts_Tint_heating_pickle import run as fts_Tint_heating_run
 from scenarios.buildings_fts_EP2050_pickle import run as fts_Vaud_EP2050_run
+from scenarios.schwyz.build_fts_schwyz_pickle import run as fts_schwyz_run
 
 from transition_compass_model._database.pre_processing.params import (
     country_list,
@@ -113,6 +114,9 @@ DM_buildings = fts_Vaud_DLS_run(DM_buildings, lev=4)
 
 print("Compile Scenario technosolution  - Vaud - level 4")
 DM_buildings = fts_techno_run(DM_buildings, lev=4)
+
+DM_buildings = fts_schwyz_run(DM_buildings, lev=2)
+
 
 print("Compile Scenario interpolation  - all scenarios")
 DM_buildings = fts_fill_run(DM_buildings)
