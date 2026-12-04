@@ -69,7 +69,6 @@ def read_data(DM_transport, lever_setting):
     DM_other = {
         "fuels": dm_fuels,
         "fuel-availability": dict_fxa["fuel-mix-availability"],
-        "electricity-emissions": DM_transport["fxa"]["emission-factor-electricity"],
     }
 
     cdm_const = DM_transport["constant"]
@@ -276,7 +275,7 @@ def transport(lever_setting, years_setting, DM_input, interface=Interface()):
 
 def local_transport_run():
     # Function to run only transport module without converter and tpe
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     lever_setting = load_lever_config()
 
     # get geoscale

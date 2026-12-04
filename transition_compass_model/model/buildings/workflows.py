@@ -819,16 +819,18 @@ def bld_energy_workflow(DM_energy, dm_dd, dm_uptake, dm_floor_area, cdm_const):
     dm_emissions.change_unit("bld_CO2-emissions_heating", 1e-3, "kt", "Mt")
     dm_emissions.filter({"Variables": ["bld_CO2-emissions_heating"]}, inplace=True)
 
-    # Compute emissions electricity and heat-pump
+    # Electricity and heat-pump emissions: zero rows, CO2 is attributed to the
+    # energy module (same as hot water)
     dm_elec = dm_energy.filter(
         {
             "Categories3": ["electricity", "heat-pump"],
             "Variables": ["bld_energy-demand_heating"],
         }
     )
-    dm_emis_elec = DM_energy["electricity-emission"]
-    dm_elec = multiply_energy_consumption_by_emission_factor_fxa(dm_elec, dm_emis_elec)
-    dm_elec.array[:] = 0.0  # electricity CO2 is scope 1, attributed to energy module
+    arr = np.zeros_like(dm_elec[:, :, "bld_energy-demand_heating", :, :, :])
+    dm_elec.add(arr, dim="Variables", col_label="bld_CO2-emissions_heating", unit="kt")
+    dm_elec.change_unit("bld_CO2-emissions_heating", 1e-3, "kt", "Mt")
+    dm_elec.filter({"Variables": ["bld_CO2-emissions_heating"]}, inplace=True)
 
     # District heating CO2: kept here as a blended-factor proxy (consumption-side).
     # The correct home is district_heating_module.py, which has full fuel-by-fuel CO2

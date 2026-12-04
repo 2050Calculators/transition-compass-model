@@ -64,7 +64,6 @@ def read_data(DM_buildings, lever_setting):
             "bld_heating-technology"
         ],
         "heatcool-behaviour": DM_ots_fts["heatcool-behaviour"],
-        "electricity-emission": DM_buildings["fxa"]["emission-factor-electricity"],
         "district_heating-emission": DM_buildings["fxa"][
             "emission-factor-heating_district"
         ],

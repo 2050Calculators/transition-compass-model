@@ -63,7 +63,6 @@ with open(filepath, "rb") as handle:
 # import subprocess
 # subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_passenger_tech.py')])
 # subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_passenger_vehicle-lifetime.py')])
-# subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_emission-factor-electricity.py')])
 # subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_freight_tech.py')])
 # subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_freight_mode_road.py')])
 # subprocess.run(['python', os.path.join(current_file_directory, 'transport_fxa_aviation_share-local-emissions.py')])
@@ -160,7 +159,6 @@ DM_transport["fts"] = DM_fts.copy()
 fxa_files = [
     "fxa_passenger_tech.pickle",
     "fxa_passenger_vehicle-lifetime.pickle",
-    "fxa_emission-factor-electricity.pickle",
     "fxa_freight_tech.pickle",
     "fxa_freight_mode_other.pickle",
     "fxa_freight_mode_road.pickle",
@@ -171,7 +169,6 @@ fxa_files = [
 fxa_names = [
     "passenger_tech",
     "passenger_vehicle-lifetime",
-    "emission-factor-electricity",
     "freight_tech",
     "freight_mode_other",
     "freight_mode_road",

@@ -240,11 +240,8 @@ def run(dm_pop, DM_all, years_ots, years_fts):
     # SECTION: constant - emissions
     DM_buildings["constant"]["emissions"] = cdm_emission_fact
 
-    # SECTION: fxa - emission-factor-electricity
-    DM_buildings["fxa"]["emission-factor-electricity"] = dm_emission.filter(
-        {"Categories1": ["electricity"]}
-    )
-    # SECTION: fxa - emission-factor-electricity
+    # SECTION: fxa - emission-factor-heating_district
+    # (electricity CO2 is counted in the energy module, no factor here)
     DM_buildings["fxa"]["emission-factor-heating_district"] = dm_emission.filter(
         {"Categories1": ["heating_district"]}
     )
@@ -299,7 +296,9 @@ def run(dm_pop, DM_all, years_ots, years_fts):
     # services_demand is in kWh/m² (intensity); linear_fitting extrapolates the
     # efficiency trend per unit floor area to FTS years.
     linear_fitting(
-        DM_services["services_demand"], years_fts, based_on=list(range(2012, 2023))
+        DM_services["services_demand"],
+        years_fts,
+        based_on=list(range(2012, years_ots[-1] + 1)),
     )
     dm_add_missing_variables(
         DM_services["services_tech-mix"], {"Years": years_fts}, fill_nans=False
