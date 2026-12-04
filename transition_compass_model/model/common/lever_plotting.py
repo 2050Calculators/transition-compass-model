@@ -98,7 +98,10 @@ def get_lever_data_to_plot(lever_name, DM_input):
                         DM_clean[lev + 1].append(dm_fts, dim="Years")
                 case "lever_passenger_technology-share_new":
                     dm_ots_LDV = dm_ots.filter(
-                        {"Categories1": ["LDV"], "Categories2": ["BEV"]}
+                        {
+                            "Categories1": ["LDV"],
+                            "Categories2": ["BEV", "PHEV-gasoline"],
+                        }
                     )
                     dm_ots_aviation = dm_ots.filter(
                         {"Categories1": ["aviation"], "Categories2": ["BEV", "H2"]}
@@ -111,7 +114,10 @@ def get_lever_data_to_plot(lever_name, DM_input):
                     for lev in range(4):
                         dm_fts = DM_lever["fts"][lev + 1]
                         dm_fts_LDV = dm_fts.filter(
-                            {"Categories1": ["LDV"], "Categories2": ["BEV"]}
+                            {
+                                "Categories1": ["LDV"],
+                                "Categories2": ["BEV", "PHEV-gasoline"],
+                            }
                         )
                         dm_fts_aviation = dm_fts.filter(
                             {"Categories1": ["aviation"], "Categories2": ["BEV", "H2"]}
