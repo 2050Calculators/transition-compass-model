@@ -3,6 +3,7 @@ import numpy as np
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     dm_add_missing_variables,
+    linear_fitting,
     moving_average,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
@@ -606,9 +607,72 @@ def _degree_days_at(dm_dd, variable, T):
     return arr[:, :, i] * (1 - w) + arr[:, :, i + 1] * w
 
 
-def bld_energy_workflow(DM_energy, DM_clm, dm_floor_area, cdm_const):
-    dm_dd = DM_clm["degree-days"]  # HDD, CDD and day counts by base temperature
-    dm_clm = DM_clm["cdd-hdd"]  # AC uptake
+# Air-conditioning uptake is fitted on CDD 21/24 (indoor 21 °C, threshold 24 °C):
+# CDD 21/24 = CDD(24) + (24 - 21) x N_above(24). Kept fixed, independent of
+# T_THRESHOLD_COOLING, so the uptake curve stays the one it was calibrated on.
+T_AC_UPTAKE_THRESHOLD = 24.0
+T_AC_UPTAKE_INDOOR = 21.0
+
+
+def _non_decreasing(arr):
+    """Running maximum along the Years axis (axis 1)."""
+    return np.maximum.accumulate(arr, axis=1)
+
+
+def bld_AC_uptake(dm_dd, years_ots, years_fts):
+    """Share of floor area with air conditioning [%], from the climate degree-day
+    table: uptake = 0.815 x (1 - exp(-0.00225 CDD 21/24)).
+    Historical years: smoothed (5-year moving average applied 10 times, the 2 first
+    and 2 last years extrapolated linearly), then made non-decreasing.
+    Future years: uptake of the last future year, linear in between from the last
+    historical year, then made non-decreasing.
+    Returns a DataMatrix Country x Years x ["clm_AC-uptake"]."""
+    T = np.array(T_AC_UPTAKE_THRESHOLD)
+    arr_cdd = _degree_days_at(dm_dd, "clm_CDD", T) + _degree_days_at(
+        dm_dd, "clm_days-above", T
+    ) * (T_AC_UPTAKE_THRESHOLD - T_AC_UPTAKE_INDOOR)
+    arr_uptake = 0.815 * (1 - np.exp(-0.00225 * arr_cdd))
+    idx_yr = {yr: i for i, yr in enumerate(dm_dd.col_labels["Years"])}
+
+    def new_dm(years, arr):
+        dm = DataMatrix(
+            col_labels={
+                "Country": dm_dd.col_labels["Country"].copy(),
+                "Years": list(years),
+                "Variables": ["clm_AC-uptake"],
+            },
+            units={"clm_AC-uptake": "%"},
+        )
+        dm.array = arr[:, :, np.newaxis].astype(float)
+        return dm
+
+    # Historical years
+    arr_ots = arr_uptake[:, [idx_yr[yr] for yr in years_ots]]
+    window_size = 5
+    for _ in range(10):
+        data_smooth = moving_average(arr_ots, window_size, axis=1)
+        arr_ots[:, 2:-2] = data_smooth
+        arr_ots[:, 0] = data_smooth[:, 0]
+        arr_ots[:, 1] = data_smooth[:, 0]
+        arr_ots[:, -1] = data_smooth[:, -1]
+        arr_ots[:, -2] = data_smooth[:, -1]
+    arr_ots[:, [0, 1, -2, -1]] = np.nan
+    dm_uptake = new_dm(years_ots, arr_ots)
+    linear_fitting(dm_uptake, years_ots)
+    dm_uptake.array = _non_decreasing(dm_uptake.array)
+
+    # Future years: only the last year from the climate, the rest interpolated
+    arr_fts = np.full((arr_uptake.shape[0], len(years_fts)), np.nan)
+    arr_fts[:, -1] = arr_uptake[:, idx_yr[years_fts[-1]]]
+    dm_uptake.append(new_dm(years_fts, arr_fts), dim="Years")
+    dm_uptake.fill_nans("Years")
+    dm_uptake.array = _non_decreasing(dm_uptake.array)
+    return dm_uptake
+
+
+def bld_energy_workflow(DM_energy, dm_dd, dm_uptake, dm_floor_area, cdm_const):
+    # dm_dd: climate HDD, CDD and day counts by base temperature
+    # dm_uptake: air-conditioning uptake (bld_AC_uptake)
     # SECTION ENERGY
     # SECTION Adjusted HDD, CDD
     ####    Modify HDD and CDD   ####
@@ -704,7 +768,7 @@ def bld_energy_workflow(DM_energy, DM_clm, dm_floor_area, cdm_const):
         dm_floor_area[:, :, "bld_power-per-K", :, :]
         * dm_Tint[:, :, "bld_CDD-adj", :, :]
         * 24
-        * dm_clm[:, :, "clm_AC-uptake", np.newaxis, np.newaxis]
+        * dm_uptake[:, :, "clm_AC-uptake", np.newaxis, np.newaxis]
     )
     dm_floor_area.add(arr_energy, dim="Variables", col_label="bld_cooling", unit="Wh")
     dm_floor_area.change_unit("bld_cooling", 1e-3, "Wh", "kWh")

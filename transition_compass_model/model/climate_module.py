@@ -15,7 +15,7 @@ from transition_compass_model.model.common.interface_class import Interface
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../config/lever_position.json"))
     lever_setting = json.load(f)[0]
@@ -29,13 +29,18 @@ def read_data(DM_climate, lever_setting):
     return DM_ots_fts
 
 
+# Degree-day metrics returned as the climate output: (variable, base temperature Tb)
+OUTPUT_DEGREE_DAYS = [
+    ("clm_HDD", "15"),
+    ("clm_days-below", "15"),
+    ("clm_CDD", "24"),
+    ("clm_days-above", "24"),
+]
+
+
 def climate_buildings_interface(DM_ots_fts, write_pickle=False):
-    # "cdd-hdd": legacy scalars (HDD 18/15, CDD 21/24, N15, N24, AC uptake)
-    # "degree-days": HDD, CDD and day counts for every base temperature Tb
-    DM_bld = {
-        "cdd-hdd": DM_ots_fts["temp"]["cdd-hdd"],
-        "degree-days": DM_ots_fts["temp"]["degree-days"],
-    }
+    # HDD, CDD and day counts for every base temperature Tb
+    DM_bld = {"degree-days": DM_ots_fts["temp"]}
 
     # if write_pickle is True, write pickle
     if write_pickle is True:
@@ -55,11 +60,15 @@ def climate_buildings_interface(DM_ots_fts, write_pickle=False):
     return DM_bld
 
 
-def variables_to_tpe(DM_ots_fts):
-    dm_tpe = DM_ots_fts["temp"]["clm_capacity-factor"].flatten()
-    dm_tpe.append(DM_ots_fts["temp"]["clm_temp_global"], "Variables")
-    dm_tpe.flattest()
-
+def variables_to_tpe(dm_dd):
+    # A few base temperatures of the degree-day table, flattened (e.g. clm_HDD_15)
+    dm_tpe = None
+    for var, tb in OUTPUT_DEGREE_DAYS:
+        dm = dm_dd.filter({"Variables": [var], "Categories1": [tb]}).flatten()
+        if dm_tpe is None:
+            dm_tpe = dm
+        else:
+            dm_tpe.append(dm, dim="Variables")
     return dm_tpe
 
 
@@ -72,7 +81,7 @@ def climate(
     DM_ots_fts = read_data(DM_input, lever_setting)
 
     # tpe
-    results_run = DM_ots_fts["temp"]["cdd-hdd"]
+    results_run = variables_to_tpe(DM_ots_fts["temp"])
 
     # interface buildings
     DM_bld = climate_buildings_interface(DM_ots_fts, write_pickle=False)

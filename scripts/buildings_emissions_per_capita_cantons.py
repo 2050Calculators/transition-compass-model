@@ -1,13 +1,15 @@
 """Compare buildings-sector GHG emissions per capita across all cantons.
 
 Runs climate -> lifestyles -> buildings for every canton (+ Switzerland) in one go
-and writes two interactive plotly charts over the historical years:
+and writes two interactive plotly charts over START_YEAR to the base year:
   1. buildings emissions per capita [t CO2e/cap]
-  2. the same, normalised to 1 in 1990
+  2. the same, normalised to 1 in START_YEAR
 
---climate typical replaces the weather inputs to buildings (HDD, CDD, days below 15 C,
-days above 24 C) with one typical year -- the Swiss mean over TYPICAL_PERIOD -- for
-every canton and every year, removing weather differences across cantons and years.
+--climate typical replaces the weather input to buildings (the degree-day table: HDD,
+CDD and day counts at every base temperature) with one typical year -- the Swiss mean
+over TYPICAL_PERIOD -- for every canton and every year, removing weather differences
+across cantons and years. Air-conditioning uptake is derived from the same table inside
+buildings, so it becomes typical too.
 
 Set SCOPE = "residential" at the top of the file to plot households only (no services).
 Set CLIMATE = "typical" at the top of the file to get the typical climate without
@@ -36,7 +38,8 @@ from transition_compass_model.model.common.config_loader import load_lever_confi
 from transition_compass_model.model.common.interface_class import Interface
 from transition_compass_model.model.lifestyles_module import lifestyles
 
-YEARS_SETTING = [1990, 2023, 2025, 2050, 5]
+YEARS_SETTING = [1990, 2025, 2030, 2050, 5]  # same as interactions_localrun
+START_YEAR = 2000  # first plotted year and base of the normalised chart
 SECTORS = ["climate", "lifestyles", "buildings"]
 # Default weather: "actual" = canton/year weather, "typical" = one Swiss typical year
 # everywhere. The --climate command-line option overrides this.
@@ -53,9 +56,6 @@ EMI_VARS = {
 }
 POP_VAR = "lfs_population_total"
 REFERENCE = "Switzerland"
-# Weather-driven climate variables read by buildings (bld_energy_workflow).
-# clm_AC-uptake is an adoption share, not weather, so it is left as is.
-WEATHER_VARS = ["clm_HDD", "clm_CDD", "clm_days-below-15", "clm_days-above-24"]
 TYPICAL_PERIOD = (1991, 2020)  # climate normal period
 # Default folder for the HTML plots (git-ignored), next to this script.
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
@@ -104,20 +104,25 @@ def to_long(out, var):
     return df.pivot(index="Years", columns="Country", values="value")
 
 
-def apply_typical_climate(dm_clm, logger):
-    """Overwrite weather variables with the Swiss mean over TYPICAL_PERIOD (in place)."""
+def apply_typical_climate(DM_clm, logger):
+    """Overwrite the degree-day table with the Swiss mean over TYPICAL_PERIOD (in place)."""
+    dm_dd = DM_clm["degree-days"]  # Country x Years x Variables x Tb
     years = [
         y
-        for y in dm_clm.col_labels["Years"]
+        for y in dm_dd.col_labels["Years"]
         if TYPICAL_PERIOD[0] <= y <= TYPICAL_PERIOD[1]
     ]
-    idx = dm_clm.idx
-    i_ref = idx[REFERENCE]
+    idx = dm_dd.idx
     i_years = [idx[y] for y in years]
-    for var in WEATHER_VARS:
-        typical = dm_clm.array[i_ref, i_years, idx[var]].mean()
-        dm_clm.array[:, :, idx[var]] = typical
-        logger.info(f"Typical climate: {var} = {typical:.1f} {dm_clm.units[var]}")
+    typical = dm_dd.array[idx[REFERENCE], i_years].mean(axis=0)  # Variables x Tb
+    dm_dd.array[:, :] = typical
+    for var in dm_dd.col_labels["Variables"]:
+        for tb in ("15", "24"):
+            if tb in idx:
+                logger.info(
+                    f"Typical climate: {var} @ {tb} C = "
+                    f"{typical[idx[var], idx[tb]]:.1f} {dm_dd.units[var]}"
+                )
 
 
 def run_model(countries, climate_mode, logger):
@@ -200,12 +205,12 @@ def main():
     logger.info(f"Running {SECTORS} for {len(countries)} regions")
     TPE = run_model(countries, args.climate, logger)
 
-    hist = range(YEARS_SETTING[0], YEARS_SETTING[1] + 1)
+    hist = range(START_YEAR, YEARS_SETTING[1] + 1)
     emi_mt = sum(to_long(TPE["buildings"], v) for v in EMI_VARS[SCOPE]).loc[hist]
     pop = to_long(TPE["lifestyles"], POP_VAR).loc[hist]
 
     per_cap = emi_mt * 1e6 / pop  # t CO2e per inhabitant
-    index_1990 = per_cap / per_cap.loc[YEARS_SETTING[0]]
+    index_base = per_cap / per_cap.loc[START_YEAR]
 
     os.makedirs(args.out, exist_ok=True)
     tag = "" if args.climate == "actual" else "_typical-climate"
@@ -218,25 +223,27 @@ def main():
         else f" -- typical climate (CH mean {TYPICAL_PERIOD[0]}-{TYPICAL_PERIOD[1]})"
     )
     f1 = os.path.join(args.out, f"buildings_emissions_per_capita{tag}.html")
-    f2 = os.path.join(args.out, f"buildings_emissions_per_capita_index1990{tag}.html")
+    f2 = os.path.join(
+        args.out, f"buildings_emissions_per_capita_index{START_YEAR}{tag}.html"
+    )
     line_figure(
         per_cap,
         f"{label} GHG emissions per capita (historical){note}",
         "t CO2e / capita",
     ).write_html(f1)
     line_figure(
-        index_1990,
-        f"{label} GHG emissions per capita, 1990 = 1{note}",
-        "index (1990 = 1)",
+        index_base,
+        f"{label} GHG emissions per capita, {START_YEAR} = 1{note}",
+        f"index ({START_YEAR} = 1)",
         ref_line=1,
     ).write_html(f2)
 
-    y0, y1 = YEARS_SETTING[0], YEARS_SETTING[1]
+    y0, y1 = START_YEAR, YEARS_SETTING[1]
     summary = pd.DataFrame(
         {
             f"{y0} [t/cap]": per_cap.loc[y0],
             f"{y1} [t/cap]": per_cap.loc[y1],
-            "change [%]": (index_1990.loc[y1] - 1) * 100,
+            "change [%]": (index_base.loc[y1] - 1) * 100,
         }
     ).sort_values(f"{y1} [t/cap]", ascending=False)
     print(summary.round(2).to_string())

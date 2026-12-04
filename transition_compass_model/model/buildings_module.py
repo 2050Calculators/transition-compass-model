@@ -19,7 +19,7 @@ warnings.simplefilter("ignore")
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../config/lever_position.json"))
     lever_setting = json.load(f)[0]
@@ -117,7 +117,7 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         cntr_list = DM_floor_area["floor-intensity"].col_labels["Country"]
         dm_lfs.filter({"Country": cntr_list}, inplace=True)
 
-    # DM_clm: {"cdd-hdd": legacy scalars + AC uptake, "degree-days": table by Tb}
+    # DM_clm: {"degree-days": HDD, CDD and day counts by base temperature Tb}
     if interface.has_link(from_sector="climate", to_sector="buildings"):
         DM_clm = interface.get_link(from_sector="climate", to_sector="buildings")
     else:
@@ -146,8 +146,10 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
     #      'or you calibrate only on missing years')
     # print('You are missing the costs')
     # Total Energy demand, Renovation and Construction per depth, GHG emissions (for Space Heating)
+    dm_dd = DM_clm["degree-days"]
+    dm_AC_uptake = wkf.bld_AC_uptake(dm_dd, years_ots, years_fts)
     DM_energy_out = wkf.bld_energy_workflow(
-        DM_energy, DM_clm, DM_floor_out["wf-energy"], cdm_const
+        DM_energy, dm_dd, dm_AC_uptake, DM_floor_out["wf-energy"], cdm_const
     )
 
     DM_hotwater_out = wkf.bld_hotwater_workflow(
