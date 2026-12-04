@@ -2,6 +2,9 @@ import os
 
 import numpy as np
 
+from transition_compass_model._database.pre_processing.transport.Switzerland.scenarios.scenario_helpers import (
+    line_from_baseyear,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     my_pickle_dump,
 )
@@ -50,7 +53,7 @@ def increase_freight_rail_by_45_percent(DM_transport: DataMatrix) -> DataMatrix:
             / dm_tkm_fts.array[idx_tkm_fts[canton], idx_tkm_fts[2050], 0]
             * 1.45
         )
-        dm_freight_modal_share_2.array[idx_freight[canton], 1:-1, :, :] = np.nan
+        dm_freight_modal_share_2.array[idx_freight[canton], :-1, :, :] = np.nan
         dm_freight_modal_share_2.array[
             idx_freight[canton], idx_freight[2050], :, idx_freight["rail"]
         ] = (
@@ -66,7 +69,10 @@ def increase_freight_rail_by_45_percent(DM_transport: DataMatrix) -> DataMatrix:
             country_name=canton,
         )
 
-    dm_freight_modal_share_2.fill_nans("Years")
+    # Straight line from the base year to 2050
+    dm_freight_modal_share_2 = line_from_baseyear(
+        dm_freight_modal_share_2, dm_freight_modal_ots, countries=cantons
+    )
     dm_freight_modal_share_2.normalise(dim="Categories1", inplace=True)
 
     dm_mode_fts = compute_tkm_per_mode(dm_tkm_fts, dm_freight_modal_share_2)

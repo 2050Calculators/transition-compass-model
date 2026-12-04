@@ -1,5 +1,5 @@
 """
-Swiss freight OTS: total tkm and modal share by mode (1990-2023).
+Swiss freight OTS: total tkm and modal share by mode (1990 to the base year).
 
 Accounting basis: territorial
 -----------------------------
@@ -37,9 +37,9 @@ Road HDVL (light commercial vehicles < 3.5 t):
 
 Rail freight:
   BFS public transport statistics, table T7.2.1 row 12 (Chemins de fer, million tkm).
-  Years 1990, 1995, 2000-2023; gaps 1991-1994 and 1996-1999 interpolated linearly.
-  #Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées - 1990, 1995, 2000-2024 | Données - Tableau
-  # https://www.bfs.admin.ch/asset/fr/36202624
+  Years 1990, 1995, 2000-2025; gaps 1991-1994 and 1996-1999 interpolated linearly.
+  #Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées - 1990, 1995, 2000-2025 | Données - Tableau
+  # https://www.bfs.admin.ch/asset/fr/36947583
   # file: tra_public_transport.xlsx, sheet T7_2_1
 
 IWW (Rhine navigation):
@@ -230,7 +230,7 @@ def run(years_ots: list, country_list: list) -> dict:
     Parameters
     ----------
     years_ots : list of int
-        Annual years from start (e.g. 1990) to base year (e.g. 2023).
+        Annual years from start (e.g. 1990) to base year (e.g. 2025).
     country_list : list of str
         Switzerland plus any cantons (e.g. ['Switzerland', 'Vaud', 'Fribourg']).
         Each canton is computed from Switzerland with its GTS share.

@@ -377,13 +377,14 @@ def build_freight_fts(DM_transport, country_list, years_ots, years_fts):
     """
     ch = "Switzerland"
     DM_fts = {"fts": {}}
+    base_year = years_ots[-1]
 
     # ------------------------------------------------------------------
     # freight_tkm : linear OTS trend
     # level 4 in DLS and 2,3 midpoints
     # ------------------------------------------------------------------
     dm_tkm = DM_transport["ots"]["freight_tkm"].copy()
-    linear_fitting(dm_tkm, years_fts, based_on=create_years_list(2010, 2023, 1))
+    linear_fitting(dm_tkm, years_fts, based_on=create_years_list(2010, base_year, 1))
     dm_tkm_fts = dm_tkm.filter({"Years": years_fts})
     DM_fts["fts"]["freight_tkm"] = {lev: dm_tkm_fts.copy() for lev in range(1, 5)}
 
@@ -392,7 +393,7 @@ def build_freight_fts(DM_transport, country_list, years_ots, years_fts):
     # For train lever 2 is PCV, 3 and 4 are random values
     # ------------------------------------------------------------------
     dm_ms = DM_transport["ots"]["freight_modal-share"].copy()
-    dm_ms = linear_fit_ratio(dm_ms, years_fts, years_range=[2010, 2023])
+    dm_ms = linear_fit_ratio(dm_ms, years_fts, years_range=[2010, base_year])
     dm_ms_fts = dm_ms.filter({"Years": years_fts})
     DM_fts["fts"]["freight_modal-share"] = {
         lev: dm_ms_fts.copy() for lev in range(1, 5)
@@ -408,7 +409,9 @@ def build_freight_fts(DM_transport, country_list, years_ots, years_fts):
     # ------------------------------------------------------------------
     dm_eff_ots_raw = DM_transport["ots"]["freight_vehicle-efficiency_new"]
     dm_eff_ots = dm_eff_ots_raw.copy()
-    linear_fitting(dm_eff_ots, years_fts, based_on=create_years_list(2010, 2023, 1))
+    linear_fitting(
+        dm_eff_ots, years_fts, based_on=create_years_list(2010, base_year, 1)
+    )
     dm_eff_trend = dm_eff_ots.filter({"Years": years_fts})
     dm_eff_lev1 = _anchor_ep2050_efficiency(
         dm_eff_ots_raw, dm_eff_trend, years_ots, scenario="WWB"
@@ -440,7 +443,7 @@ def build_freight_fts(DM_transport, country_list, years_ots, years_fts):
 
     # ------------------------------------------------------------------
     # freight_technology-share_new
-    # Level 1  : flat continuation of OTS 2023
+    # Level 1  : flat continuation of the base-year OTS value
     # Level 4  : EP2050 ZERO-B (road modes); non-road = level 1
     # Levels 2-3: midpoints
     # TODO non-road modes (rail, IWW, marine, aviation) levels 2-4
@@ -480,7 +483,7 @@ def build_freight_fts(DM_transport, country_list, years_ots, years_fts):
 
     # ------------------------------------------------------------------
     # freight_utilization-rate
-    # Level 1  : flat continuation of OTS 2023 (load-factor + utilisation-rate)
+    # Level 1  : flat continuation of the base-year OTS value (load-factor + utilisation-rate)
     # Level 4  : EP2050 ZERO-B utilisation-rate for road; load-factor = level 1
     # Levels 2-3: midpoints
     # TODO load-factor levels 2-4 (no EP2050 scenario data available)

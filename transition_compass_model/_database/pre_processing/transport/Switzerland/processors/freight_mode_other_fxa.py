@@ -6,7 +6,7 @@ Variables
 tra_freight_tkm-by-veh : tkm/vehicle-year
     Vehicle productivity = modal_tkm / fleet_size. Computed from Swiss modal tkm
     (from freight_tkm_modal_share) divided by fixed Swiss fleet size constants.
-    Varies over OTS years with actual tkm; held flat at 2023 value for FTS.
+    Varies over OTS years with actual tkm; held flat at the base-year value for FTS.
 
 tra_freight_renewal-rate : %
     Fleet renewal fraction per year. Fixed constants (flat across all years)
@@ -112,7 +112,7 @@ def run(
                 modal_tkm / _FLEET_SIZE[mode]
             )
 
-    # FTS years: hold 2023 value flat
+    # FTS years: hold the base-year value flat
     last_ots = years_ots[-1]
     for mode in _MODES_OTHER:
         val = dm_fxa[ch, last_ots, "tra_freight_tkm-by-veh", mode]

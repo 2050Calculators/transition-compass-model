@@ -187,8 +187,20 @@ def run(ots_state, years_fts):
     )
     with open(lifestyles_pickle, "rb") as f:
         DM_lifestyles = pickle.load(f)
-    dm_pop_fts = DM_lifestyles["fts"]["pop"]["lfs_population_"][1].filter(
+    # Population from the last historical year on (ots + fts), so it covers
+    # years_fts whatever the base year of the lifestyles pickle
+    dm_pop_fts = DM_lifestyles["ots"]["pop"]["lfs_population_"].filter(
         {"Country": ["Switzerland"]}
+    )
+    dm_pop_fts.append(
+        DM_lifestyles["fts"]["pop"]["lfs_population_"][1].filter(
+            {"Country": ["Switzerland"]}
+        ),
+        dim="Years",
+    )
+    dm_pop_fts.filter(
+        {"Years": [y for y in dm_pop_fts.col_labels["Years"] if y >= min(years_fts)]},
+        inplace=True,
     )
 
     # Unpack OTS state
