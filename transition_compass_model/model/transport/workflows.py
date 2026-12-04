@@ -137,7 +137,6 @@ def passenger_fleet_energy(
         out_col="tra_passenger_vehicle-fleet",
         unit="number",
         div0="error",
-        type=int,
     )
 
     # SECTION Passenger - Vehicle fleet, new-vehicle, vehicle-waste, efficiency by technology
