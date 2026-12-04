@@ -542,11 +542,12 @@ def compute_cantonal_capacity(
     years_fts,
     ref_size_by_category,
 ):
-    """Disaggregate the national *new* capacity added between years_fts[0]
-    and years_fts[-1] to a canton, weighted by the canton's time-varying
-    share of national pow_capacity-Pmax potential (added on top of the
-    canton's own real years_fts[0] baseline, not a flat share of the whole
-    trajectory), snapped to ref_size, and capped at the canton's own Pmax.
+    """Disaggregate the national *new* capacity added between the base year
+    (years_ots[-1]) and years_fts[-1] to a canton, weighted by the canton's
+    time-varying share of national pow_capacity-Pmax potential (added on top
+    of the canton's own real base-year baseline, not a flat share of the whole
+    trajectory). Not snapped to ref_size or capped at the canton's Pmax, so the
+    cantons keep summing to the national capacity.
 
     Nuclear is handled separately: a canton's own decommissioning already
     flows through the general share above (once that canton's Pmax data is
@@ -600,21 +601,19 @@ def compute_cantonal_capacity(
     pmax_canton = dm_cal_fts[country_dem, :, "pow_capacity-Pmax", :]
     canton_share = np.where(pmax_national > 0, pmax_canton / pmax_national, 0)
 
-    baseline = dm_cal[country_dem, years_fts[0], "pow_existing-capacity", :]
+    # Anchor on the last real (ots) year: canton fts existing-capacity in the pickle is
+    # only the national value split by Nexus-e's future Pmax shares, not real data.
+    baseyear = years_ots[-1]
+    baseline = dm_cal[country_dem, baseyear, "pow_existing-capacity", :]
     cap_national = dm_cap_nat_fts[country_prod, :, "pow_capacity", :]
-    cap_national_start = dm_cap_nat[country_prod, years_fts[0], "pow_capacity", :]
+    cap_national_start = dm_cap_nat[country_prod, baseyear, "pow_capacity", :]
 
+    # No ref_size snapping or Pmax cap: both are per-canton and would stop cantons
+    # summing to the national capacity (only the national solve needs whole units).
     canton_capacity = baseline[np.newaxis, :] + canton_share * (
         cap_national - cap_national_start[np.newaxis, :]
     )
-
-    for j, cat in enumerate(categories):
-        ref_size = ref_size_by_category.get(cat, 0)
-        if ref_size > 0:
-            canton_capacity[:, j] = (
-                np.round(canton_capacity[:, j] / ref_size) * ref_size
-            )
-    canton_capacity = np.clip(canton_capacity, 0, np.maximum(pmax_canton, 0))
+    canton_capacity = np.maximum(canton_capacity, 0)
 
     if "Nuclear" in categories:
         j = categories.index("Nuclear")
