@@ -21,7 +21,10 @@ def canton_to_acronym(country: str) -> str:
 
 
 def extract_number_of_buildings_v2(
-    file: str, agency: str = "CH1.GWS", dataflow: str = "DF_GWS_REG1"
+    file: str,
+    agency: str = "CH1.GWS",
+    dataflow: str = "DF_GWS_REG1",
+    rebuild: bool = False,
 ) -> DataMatrix:
     """Extrait les données de l'api pour le base de donnée:
     Bâtiments selon les niveaux géographiques institutionnels, la catégorie de bâtiment et l'époque de construction
@@ -34,10 +37,10 @@ def extract_number_of_buildings_v2(
     Returns:
         DataMatrix: _description_
     """
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_nb_bld = pickle.load(handle)
-    except OSError:
+    else:
         dm_nb_bld = None
         structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
         # cantons_list = [
@@ -405,20 +408,20 @@ def compute_floor_area_new_cat_from_flows(
     """New floor area by type and class, following the FSO new-dwellings series.
 
     For each class built only after 1990, the FSO series over the class's building
-    period is scaled so that new + renovated into the class = its 2023 stock. The
-    class is then empty before its building period and the 2023 split is unchanged.
+    period is scaled so that new + renovated into the class = its base-year stock. The
+    class is then empty before its building period and the base-year split is unchanged.
     Single-family D (also holds houses from 1981-1990) and multi-family E (new built
     in 1990) use the scaling factor of class C of the same canton and type.
     """
-    # (building period, scaled to 2023 stock?) per type and class
+    # (building period, scaled to base-year stock?) per type and class
     periods = {
         "single-family-households": {
-            "B": ((2011, 2023), True),
+            "B": ((2011, years_ots[-1]), True),
             "C": ((2001, 2010), True),
             "D": ((1990, 2000), False),
         },
         "multi-family-households": {
-            "B": ((2011, 2023), True),
+            "B": ((2011, years_ots[-1]), True),
             "C": ((2001, 2010), True),
             "D": ((1991, 2000), True),
             "E": ((1990, 1990), False),
@@ -466,7 +469,7 @@ def compute_floor_area_new_cat_from_flows(
                     k = (s23 - np.nansum(ren[used])) / np.nansum(raw[in_period & used])
                     if k < 0:
                         print(
-                            f"  {cntr} {typ} {cat}: more renovated than 2023 stock, k set to 0"
+                            f"  {cntr} {typ} {cat}: more renovated than base-year stock, k set to 0"
                         )
                         k = 0.0
                     if cat == "C":

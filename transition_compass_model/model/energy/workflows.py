@@ -302,7 +302,88 @@ def extract_2050_output_pyomo(m, country_prod, endyr, years_fts):
     return DM
 
 
-def create_future_country_production_trend(DM_2050, DM_input, years_ots, years_fts):
+# Number of last historical years over which the nuclear capacity factor is averaged.
+# Swiss plants have a long outage every few years (e.g. 2016-2017, 2021, 2025), so a
+# single base year can be far from normal operation.
+NUCLEAR_CAPACITY_FACTOR_N_YEARS = 10
+
+
+def nuclear_historical_capacity_factor(dm_capacity, dm_production, country, years_ots):
+    # Average nuclear capacity factor (share of the year at full power, 0-1) over the
+    # last historical years: production (TWh) / (existing capacity (MW) * 8760 h).
+    # Years without nuclear capacity are skipped. None if there is no data.
+    if (
+        country not in dm_production.col_labels["Country"]
+        or "Nuclear" not in dm_production.col_labels["Categories1"]
+    ):
+        return None
+    cf = []
+    for yr in years_ots[-NUCLEAR_CAPACITY_FACTOR_N_YEARS:]:
+        cap_mw = dm_capacity[country, yr, "pow_existing-capacity", "Nuclear"]
+        prod_twh = dm_production[country, yr, "pow_production", "Nuclear"]
+        if cap_mw > 0:
+            cf.append(prod_twh * 1e6 / (cap_mw * 8760))
+    if len(cf) == 0:
+        return None
+    return float(np.mean(cf))
+
+
+def impose_nuclear_min_output(m, cf_min):
+    # The nuclear lever fixes the capacity (f_min = f_max) but the solver could still
+    # run it below its normal output when that is cheaper. Swiss plants run close to
+    # full power outside outages, so the yearly output must reach at least the
+    # historical average capacity factor. Mirrors [Eq. 1.9] (capacity_factor in
+    # ses_pyomo.py), which is the upper limit with c_p.
+    if cf_min is None:
+        return
+    m.nuclear_min_output = pyo.Constraint(
+        expr=sum(m.F_Mult_t["NUCLEAR", t] * m.t_op[t] for t in m.PERIODS)
+        >= m.F_Mult["NUCLEAR"] * cf_min * m.total_time
+    )
+
+
+# Symbolic export value, in MCHF/GWh (1e-5 MCHF/GWh = 0.01 CHF/MWh)
+ELEC_EXPORT_TIE_BREAK_VALUE = 1e-5
+
+
+def set_export_tie_break(m):
+    # EnergyScope sells exports at zero (thesis EPFL_TH7961, Appendix A.5), so
+    # exporting a surplus and not producing it cost the same and the solver picks
+    # either. A tiny negative operating cost (a revenue) breaks the tie in favour
+    # of exporting, without making it worth building capacity to export.
+    for t in m.PERIODS:
+        m.c_op["ELEC_EXPORT", t] = -ELEC_EXPORT_TIE_BREAK_VALUE
+    # C_op is declared non-negative (ses_pyomo.py): without this, the negative
+    # cost would force exports to zero.
+    m.C_op["ELEC_EXPORT"].domain = pyo.Reals
+
+
+def set_nuclear_fts_capacity_factor(dm_prod_trend, cf_hist, years_ots, years_fts):
+    # Nuclear capacity factor in the forecast years before endyr: a straight line from
+    # the historical average (at the base year) to the endyr value solved by
+    # EnergyScope. Without this the line starts from the base-year value alone, so an
+    # outage year then lowers the whole 2030-2045 production.
+    if cf_hist is None or "Nuclear" not in dm_prod_trend.col_labels["Categories1"]:
+        return
+    # pow_cap-fact is in TWh/MW at this point
+    cf_hist = cf_hist * 8760 * 1e-6
+    baseyear = years_ots[-1]
+    endyr = years_fts[-1]
+    if dm_prod_trend[0, endyr, "pow_capacity", "Nuclear"] > 0:
+        cf_end = float(dm_prod_trend[0, endyr, "pow_cap-fact", "Nuclear"])
+    else:
+        # No nuclear left in endyr: keep the historical average
+        cf_end = cf_hist
+    for yr in years_fts[:-1]:
+        share = (yr - baseyear) / (endyr - baseyear)
+        dm_prod_trend[0, yr, "pow_cap-fact", "Nuclear"] = cf_hist + share * (
+            cf_end - cf_hist
+        )
+
+
+def create_future_country_production_trend(
+    DM_2050, DM_input, years_ots, years_fts, nuclear_cf_hist
+):
     # Capacity trend - Country level
     dm_cap_2050 = DM_2050["installed_GW"].copy()
     dm_cap = DM_input["cal-capacity"].copy()
@@ -409,6 +490,9 @@ def create_future_country_production_trend(DM_2050, DM_input, years_ots, years_f
         div0="interpolate",
     )
     dm_prod_trend.fill_nans("Years")
+    set_nuclear_fts_capacity_factor(
+        dm_prod_trend, nuclear_cf_hist, years_ots, years_fts
+    )
     idx = dm_prod_trend.idx
     idx_fts = [idx[yr] for yr in years_fts]
     dm_prod_trend.array[0, idx_fts, idx["pow_production"], :] = (
@@ -458,11 +542,12 @@ def compute_cantonal_capacity(
     years_fts,
     ref_size_by_category,
 ):
-    """Disaggregate the national *new* capacity added between years_fts[0]
-    and years_fts[-1] to a canton, weighted by the canton's time-varying
-    share of national pow_capacity-Pmax potential (added on top of the
-    canton's own real years_fts[0] baseline, not a flat share of the whole
-    trajectory), snapped to ref_size, and capped at the canton's own Pmax.
+    """Disaggregate the national *new* capacity added between the base year
+    (years_ots[-1]) and years_fts[-1] to a canton, weighted by the canton's
+    time-varying share of national pow_capacity-Pmax potential (added on top
+    of the canton's own real base-year baseline, not a flat share of the whole
+    trajectory). Not snapped to ref_size or capped at the canton's Pmax, so the
+    cantons keep summing to the national capacity.
 
     Nuclear is handled separately: a canton's own decommissioning already
     flows through the general share above (once that canton's Pmax data is
@@ -516,21 +601,19 @@ def compute_cantonal_capacity(
     pmax_canton = dm_cal_fts[country_dem, :, "pow_capacity-Pmax", :]
     canton_share = np.where(pmax_national > 0, pmax_canton / pmax_national, 0)
 
-    baseline = dm_cal[country_dem, years_fts[0], "pow_existing-capacity", :]
+    # Anchor on the last real (ots) year: canton fts existing-capacity in the pickle is
+    # only the national value split by Nexus-e's future Pmax shares, not real data.
+    baseyear = years_ots[-1]
+    baseline = dm_cal[country_dem, baseyear, "pow_existing-capacity", :]
     cap_national = dm_cap_nat_fts[country_prod, :, "pow_capacity", :]
-    cap_national_start = dm_cap_nat[country_prod, years_fts[0], "pow_capacity", :]
+    cap_national_start = dm_cap_nat[country_prod, baseyear, "pow_capacity", :]
 
+    # No ref_size snapping or Pmax cap: both are per-canton and would stop cantons
+    # summing to the national capacity (only the national solve needs whole units).
     canton_capacity = baseline[np.newaxis, :] + canton_share * (
         cap_national - cap_national_start[np.newaxis, :]
     )
-
-    for j, cat in enumerate(categories):
-        ref_size = ref_size_by_category.get(cat, 0)
-        if ref_size > 0:
-            canton_capacity[:, j] = (
-                np.round(canton_capacity[:, j] / ref_size) * ref_size
-            )
-    canton_capacity = np.clip(canton_capacity, 0, np.maximum(pmax_canton, 0))
+    canton_capacity = np.maximum(canton_capacity, 0)
 
     if "Nuclear" in categories:
         j = categories.index("Nuclear")
@@ -572,6 +655,7 @@ def balance_demand_prod_with_net_import(
     dm_net_import,
     dm_demand_trend,
     share_of_national_demand,
+    baseyear,
 ):
     dm_prod = dm_prod_cap_cntr.filter({"Variables": ["pow_production"]})
     # dm_prod.drop('Categories1', ['Net-import', 'Waste'])
@@ -588,8 +672,9 @@ def balance_demand_prod_with_net_import(
     )
     # dm_net_import.add(arr_net_import, dim='Categories1', col_label='Net-import-computed')
     idx = dm_net_import.idx
-    dm_net_import[:, idx[2023] :, "pow_production", "Net-import"] = arr_net_import[
-        :, idx[2023] :, 0
+    # Net import balances demand from the base year on
+    dm_net_import[:, idx[baseyear] :, "pow_production", "Net-import"] = arr_net_import[
+        :, idx[baseyear] :, 0
     ]
     dm_losses.append(dm_net_import, dim="Categories1")
     dm_losses.add(
@@ -1035,6 +1120,11 @@ def energyscope_pyomo(
     apply_power_capacity_levers(m, DM_lever_fts, lever_setting, nuclear_curve_mw)
 
     set_constraints(m, objective="cost")
+    nuclear_cf_hist = nuclear_historical_capacity_factor(
+        dm_capacity, dm_production, country_prod, years_ots
+    )
+    impose_nuclear_min_output(m, nuclear_cf_hist)
+    set_export_tie_break(m)
     # Solver log is silent by default (it would flood the app/API output).
     # Set ENERGYSCOPE_SOLVER_LOG=1 to see the HiGHS optimisation log.
     show_log = os.environ.get("ENERGYSCOPE_SOLVER_LOG", "0") == "1"
@@ -1046,7 +1136,7 @@ def energyscope_pyomo(
 
     # I should map the losses based on the canton share of the country production
     dm_prod_cap_cntr, dm_losses, dm_net_import = create_future_country_production_trend(
-        DM_2050, DM_input, years_ots, years_fts
+        DM_2050, DM_input, years_ots, years_fts, nuclear_cf_hist
     )
 
     # Compare Demand = prod - losses + net_import  with the Calculator demand
@@ -1082,6 +1172,7 @@ def energyscope_pyomo(
         dm_net_import,
         dm_demand_trend,
         share_of_national_demand,
+        baseyear=years_ots[-1],
     )
 
     dm_energy_emi = compute_electricity_generation_emissions(

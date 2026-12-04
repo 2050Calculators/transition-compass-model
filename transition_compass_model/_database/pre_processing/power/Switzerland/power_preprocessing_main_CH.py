@@ -13,15 +13,13 @@ from processors.renewable_capacity_pipeline_CH import run as renewable_capacity_
 from processors.waste_capacity_pipeline_CH import run as waste_capacity_run
 from scenarios.power_fts_capacity_levers_CH import run as power_levers_run
 
-from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
-    my_pickle_dump,
+from transition_compass_model._database.pre_processing.params import (
+    years_fts,
+    years_ots,
 )
+from transition_compass_model.model.common.auxiliary_functions import my_pickle_dump
 
-# years_setting = [1990, 2022, 2050, 5]  # Set the timestep for historical years & scenarios
-years_ots = create_years_list(1990, 2023, 1)
-years_fts = create_years_list(2025, 2050, 5)
-baseyear = 2023
+baseyear = years_ots[-1]
 
 # Canton SubRegion code (as used in the Nexus-e capacity data) -> English name.
 # Note: Fribourg's Nexus-e code is "FB", not the standard "FR".

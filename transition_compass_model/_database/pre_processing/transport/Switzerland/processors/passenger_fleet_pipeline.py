@@ -16,7 +16,6 @@ from transition_compass_model._database.pre_processing.transport.Switzerland.pro
     run as demand_pkm_vkm_run,
 )
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     load_pop,
 )
 
@@ -175,6 +174,15 @@ def allocate_other_to_new_technologies(dm_fleet, dm_new_tech):
     dm_new_tech_cumul.normalise(dim="Categories2", inplace=True, keep_original=False)
     # The normalisation returns nan if all values are 0. Then replace with 0
     np.nan_to_num(dm_new_tech_cumul.array, nan=0.0, copy=False)
+    # The fleet archive can end before the new-vehicle data (e.g. 2024 vs 2025):
+    # keep the common years only
+    years_common = [
+        y
+        for y in dm_new_tech_cumul.col_labels["Years"]
+        if y in dm_fleet_other.col_labels["Years"]
+    ]
+    dm_new_tech_cumul.filter({"Years": years_common}, inplace=True)
+    dm_fleet_other.filter({"Years": years_common}, inplace=True)
 
     # Allocate
     idx = dm_fleet_other.idx
@@ -431,7 +439,14 @@ def run(dm_pkm, years_ots):
         dm_pass_fleet_raw_old, dm_new_tech
     )
     # Remove years after 2005
-    dm_pass_fleet_old.drop(dim="Years", col_label=dm_pass_fleet_raw.col_labels["Years"])
+    dm_pass_fleet_old.drop(
+        dim="Years",
+        col_label=[
+            y
+            for y in dm_pass_fleet_raw.col_labels["Years"]
+            if y in dm_pass_fleet_old.col_labels["Years"]
+        ],
+    )
 
     # append 2005 data
     # FIXME : for cantons other than vaud one must find a solution for data before 2005 that is not available anymore on the api.
@@ -442,9 +457,11 @@ def run(dm_pkm, years_ots):
     #### Passenger fleet by technology (stock) bus, rail, metrotram - Switzerland only
     # Note that this data are better for ots than
 
-    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36794628/master"
+    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36947583/master"
     # numéro OFS : su-f-11-TP-ZR
-    # Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées
+    # https://www.bfs.admin.ch/asset/fr/36947583
+    # Transports publics (trafic marchandises rail inclus) - séries chronologiques
+    # détaillées - 1990, 1995, 2000-2025
     local_filename = os.path.join(this_dir, "../data/tra_public_transport.xlsx")
     DM_public = get_public_transport_data(file_url, local_filename, years_ots)
     dm_public_fleet = DM_public["public_fleet"].copy()
@@ -490,7 +507,9 @@ def run(dm_pkm, years_ots):
 
 if __name__ == "__main__":
     country_list = ["Switzerland", "Vaud"]
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
 
     dm_pop_ots = load_pop(country_list, years_list=years_ots)
 

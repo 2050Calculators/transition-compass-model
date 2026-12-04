@@ -90,7 +90,10 @@ def run(dm_vkm, dm_LDV_fleet_stock, dm_new_LDV_fleet, years_ots):
 
 if __name__ == "__main__":
     # get years ots
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     country_list = ["Switzerland", "Vaud"]
 
     dm_pop_ots = load_pop(country_list, years_list=years_ots)

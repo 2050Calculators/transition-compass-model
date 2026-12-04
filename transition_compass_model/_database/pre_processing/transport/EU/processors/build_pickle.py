@@ -29,7 +29,7 @@ freight_technology-share_new, freight_tkm, fuel-mix
 
 FXA names
 ---------
-passenger_tech, passenger_vehicle-lifetime, emission-factor-electricity,
+passenger_tech, passenger_vehicle-lifetime,
 freight_tech, freight_mode_other, freight_mode_road,
 vehicles-max, share-local-emissions, fuel-mix-availability
 """
@@ -39,6 +39,9 @@ import pickle
 
 from transition_compass_model._database.pre_processing.transport.Switzerland.processors.passenger_emission_factors import (
     run as emission_factors_run,
+)
+from transition_compass_model._database.pre_processing.update_baseyear import (
+    update_module,
 )
 from transition_compass_model.model.common.auxiliary_functions import my_pickle_dump
 
@@ -66,7 +69,6 @@ def run_ots(
     # FXA data
     dm_tech,  # fxa_passenger_tech.run()
     dm_lifetime,  # fxa_passenger_vehicle_lifetime.run()
-    dm_emifact,  # fxa_emission_factor_electricity.run()
     dm_freight_tech,  # fxa_freight_tech.run()
     dm_freight_mode_other,  # fxa_freight_mode_other.run()
     dm_freight_mode_road,  # fxa_freight_mode_road.run()
@@ -115,7 +117,6 @@ def run_ots(
     DM_fxa = {
         "passenger_tech": dm_tech,
         "passenger_vehicle-lifetime": dm_lifetime,
-        "emission-factor-electricity": dm_emifact,
         "freight_tech": dm_freight_tech,
         "freight_mode_other": dm_freight_mode_other,
         "freight_mode_road": dm_freight_mode_road,
@@ -216,6 +217,10 @@ def run(
     #################
 
     DM_transport = {**DM_transport_ots, "fts": DM_fts_all}
+
+    # Move base year 2023 -> 2025 (2025 = level 1 forecast, 2024 interpolated), as the
+    # model pickle is on base year 2025. transport_ots_EU/fts_EU caches stay on 2023.
+    DM_transport = update_module(DM_transport)
 
     ##########
     # SAVE   #

@@ -137,7 +137,6 @@ def passenger_fleet_energy(
         out_col="tra_passenger_vehicle-fleet",
         unit="number",
         div0="error",
-        type=int,
     )
 
     # SECTION Passenger - Vehicle fleet, new-vehicle, vehicle-waste, efficiency by technology
@@ -276,8 +275,7 @@ def passenger_fleet_energy(
     dm_emissions_by_mode_scope_1.group_all("Categories2", inplace=True)
 
     # TODO: electricity emissions (BEV/CEV) are not counted in transport for now.
-    # They need the grid emission factor from the energy module rather than the
-    # placeholder DM_other["electricity-emissions"].
+    # They need the grid emission factor from the energy module.
     dm_emissions.change_unit("tra_passenger_emissions", 1e-12, "g", "Mt")
 
     # SECTION Prepare output

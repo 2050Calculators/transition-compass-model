@@ -2667,8 +2667,6 @@ DM_bld["fxa"]["bld_type"].filter({"Country": ["Switzerland"]}).group_all(
 ).group_all("Categories1", inplace=False).array
 DM_bld["fxa"]["bld_age"].units
 # bld_age is country-year-bldtype-bldclass years (age in years of buildings stock by building class)
-DM_bld["fxa"]["emission-factor-electricity"].units
-# bld_CO2-factor is country-year kt/TWh (I guess this is kt of co2 per TWh of electricity consumed, but to be understood)
 DM_bld["fxa"]["emission-factor-heating_district"]
 
 #######################################################################
@@ -3566,22 +3564,7 @@ for key, value in JRC_emissions_fact.items():
 cdm_emission_fact.sort("Categories1")
 DM_buildings["constant"]["emissions"] = cdm_emission_fact
 
-# Electricity emission factors
-col_dict = {
-    "Country": dm_heating_eff.col_labels["Country"],
-    "Years": years_ots + years_fts,
-    "Variables": ["bld_CO2-factor"],
-    "Categories1": ["electricity"],
-}
-dm_elec = DataMatrix(col_labels=col_dict, units={"bld_CO2-factor": "kt/TWh"})
-arr_elec = np.zeros((len(dm_heating_eff.col_labels["Country"]), 40, 1, 1))
-idx = dm_elec.idx
-arr_elec[:, idx[1990] : idx[2023] + 1, 0, 0] = 112
-arr_elec[:, idx[2025] : idx[2050], 0, 0] = np.nan
-arr_elec[:, idx[2050], 0, 0] = 0
-dm_elec.array = arr_elec
-dm_elec.fill_nans(dim_to_interp="Years")
-DM_buildings["fxa"]["emission-factor-electricity"] = dm_elec
+# No electricity emission factor: electricity CO2 is counted in the energy module
 
 #############################################
 #####  DISTRICT HEATING EMISSION FACTOR  ####

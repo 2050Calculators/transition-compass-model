@@ -16,15 +16,15 @@ from transition_compass_model.model.common.auxiliary_functions import (
 
 
 def calculate_heating_eff_fts(
-    dm_heating_eff, years_fts, maximum_eff, fuel_cat="Categories2"
+    dm_heating_eff, years_fts, maximum_eff, base_year, fuel_cat="Categories2"
 ):
-    # Linear fitting of all efficiencies except based on the 2015-2023 period
+    # Linear fitting of all efficiencies based on 2015 to the year before base_year
     # For all efficiencies except heat-pump, the efficiency is capped at 98%
     dm_heat_pump = dm_heating_eff.filter({fuel_cat: ["heat-pump"]})
     dm_heating_eff.drop(dim=fuel_cat, col_label="heat-pump")
-    linear_fitting(dm_heating_eff, years_fts, based_on=list(range(2015, 2023)))
+    linear_fitting(dm_heating_eff, years_fts, based_on=list(range(2015, base_year)))
     dm_heating_eff.array = np.minimum(dm_heating_eff.array, maximum_eff)
-    linear_fitting(dm_heat_pump, years_fts, based_on=list(range(2015, 2023)))
+    linear_fitting(dm_heat_pump, years_fts, based_on=list(range(2015, base_year)))
     dm_heating_eff.append(dm_heat_pump, dim=fuel_cat)
     dm_heating_eff_fts = dm_heating_eff.filter({"Years": years_fts})
 
@@ -49,6 +49,9 @@ def adjust_COP_based_on_envelope_cat(dm):
 
 def run(DM_buildings, country_list, years_fts):
     filter_DM(DM_buildings, {"Country": country_list})
+    # Base year = last ots year. Fitting windows below start at a fixed year and
+    # end at base_year.
+    base_year = DM_buildings["ots"]["floor-intensity"].col_labels["Years"][-1]
 
     this_dir = os.path.dirname(os.path.abspath(__file__))
     # !FIXME: use the actual values and not the calibration factor
@@ -62,7 +65,7 @@ def run(DM_buildings, country_list, years_fts):
     dm_nonres_cap = dm_space_cap.filter(
         {"Variables": ["bld_floor-intensity_nonres-cap"]}, inplace=False
     )
-    linear_fitting(dm_nonres_cap, years_fts, based_on=list(range(2012, 2024)))
+    linear_fitting(dm_nonres_cap, years_fts, based_on=list(range(2012, base_year + 1)))
     dm_res_cap = dm_space_cap.filter(
         {
             "Variables": [
@@ -100,7 +103,9 @@ def run(DM_buildings, country_list, years_fts):
     #########################################
     if "services-floor-area" in DM_buildings["ots"]:
         dm_srv_floor = DM_buildings["ots"]["services-floor-area"].copy()
-        linear_fitting(dm_srv_floor, years_fts, based_on=list(range(2012, 2024)))
+        linear_fitting(
+            dm_srv_floor, years_fts, based_on=list(range(2012, base_year + 1))
+        )
         DM_buildings["fts"]["services-floor-area"] = dict()
         for lev in range(4):
             lev = lev + 1
@@ -199,9 +204,9 @@ def run(DM_buildings, country_list, years_fts):
     dm_demolition_rate = DM_buildings["ots"]["building-renovation-rate"][
         "bld_demolition-rate"
     ].copy()
-    # Compute average demolition rate in the last 10 years and forecast to future
+    # Compute average demolition rate from 2012 to the base year and forecast to future
     idx = dm_demolition_rate.idx
-    idx_yrs = [idx[yr] for yr in create_years_list(2012, 2023, 1)]
+    idx_yrs = [idx[yr] for yr in create_years_list(2012, base_year, 1)]
     val_mean = np.mean(dm_demolition_rate.array[:, idx_yrs, ...], axis=1)
     dm_demolition_rate.add(np.nan, dim="Years", dummy=True, col_label=years_fts)
     for yr in years_fts:
@@ -230,7 +235,7 @@ def run(DM_buildings, country_list, years_fts):
     def set_elec_to_zero(dm):
         """
         The function sets resisitive electric heating to 0 from 2035 onwards.
-        The function first sets the values to NaN from 2025 onwards, and then sets them to 0 from 2035 onwards. The function then fills the NaN values by linear interpolation.
+        The function first sets the values to NaN from the first fts year onwards, and then sets them to 0 from 2035 onwards. The function then fills the NaN values by linear interpolation.
         From 2033 onwards, the DACCE makes electricty heating unauthorized.  (article 9 et 10 )
         Some exceptions exists but are not considered here. For more information, see
         https://www.vd.ch/environnement/energie/legislation/chauffages-et-chauffe-eaux-electriques
@@ -244,7 +249,7 @@ def run(DM_buildings, country_list, years_fts):
         idx = dm.idx
         dm_heating_cat_elec = dm.copy()
         # The data will linearly interpolated
-        dm_heating_cat_elec["Vaud", idx[2025] :, ..., "electricity"] = np.nan
+        dm_heating_cat_elec["Vaud", idx[years_fts[0]] :, ..., "electricity"] = np.nan
         #
         # Here it is simpllified to 0 and exception are considerted neglected.
         dm_heating_cat_elec["Vaud", idx[2035] :, ..., "electricity"] = 0
@@ -256,7 +261,7 @@ def run(DM_buildings, country_list, years_fts):
     dm_heating_cat = linear_fit_ratio(
         dm_heating_cat.copy(),
         years_fts,
-        years_range=[2015, 2023],
+        years_range=[2015, base_year],
         category_to_normalise="Categories3",
     )
 
@@ -283,7 +288,7 @@ def run(DM_buildings, country_list, years_fts):
     dm_hotwater_cat = linear_fit_ratio(
         dm_hotwater_cat,
         years_fts,
-        years_range=[2015, 2023],
+        years_range=[2015, base_year],
         category_to_normalise="Categories1",
     )
 
@@ -301,7 +306,7 @@ def run(DM_buildings, country_list, years_fts):
     ############################################
     dm_heating_eff = DM_buildings["ots"]["heating-efficiency"].copy()
     dm_heating_eff_fts = calculate_heating_eff_fts(
-        dm_heating_eff.copy(), years_fts, maximum_eff=0.98
+        dm_heating_eff.copy(), years_fts, maximum_eff=0.98, base_year=base_year
     )
     dm_heating_eff_fts = adjust_COP_based_on_envelope_cat(dm_heating_eff_fts)
     dm_heating_eff_fts[:, :, "bld_heating-efficiency", :, "electricity"] = 1

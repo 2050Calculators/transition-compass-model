@@ -6,8 +6,69 @@ import requests
 
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
+# WASTA editions change their column names (units added, spaces dropped): map them back
+# to the names of the 31.12.2023 edition by their start, after removing spaces.
+WASTA_COLUMNS = {
+    "ZE-Kanton": "ZE-Kanton",
+    "ZE-Status": "ZE-Status",
+    "WKA-Typ": "WKA-Typ",
+    "Max.LeistungabGenerator": "Max. Leistung ab Generator",
+    "Max.LeistungGenerator": "Max. Leistung ab Generator",
+    "Inst.Pumpenleistung": "Inst. Pumpenleistung",
+}
+# The 01.01.2026 edition gives the canton as initials, older ones as German names
+WASTA_CANTON_INITIALS = {
+    "AG": "Aargau",
+    "AI": "Appenzell I.Rh.",
+    "AR": "Appenzell A.Rh.",
+    "BE": "Bern",
+    "BL": "Basel-Landschaft",
+    "BS": "Basel-Stadt",
+    "FR": "Freiburg",
+    "GE": "Genf",
+    "GL": "Glarus",
+    "GR": "Graubünden",
+    "JU": "Jura",
+    "LU": "Luzern",
+    "NE": "Neuenburg",
+    "NW": "Nidwalden",
+    "OW": "Obwalden",
+    "SG": "St.Gallen",
+    "SH": "Schaffhausen",
+    "SO": "Solothurn",
+    "SZ": "Schwyz",
+    "TG": "Thurgau",
+    "TI": "Tessin",
+    "UR": "Uri",
+    "VD": "Waadt",
+    "VS": "Wallis",
+    "ZG": "Zug",
+    "ZH": "Zürich",
+}
+# The 01.01.2025 edition splits two types that the other editions don't have:
+# D (residual-flow plants, L before) and PS (pumped-storage, U before)
+WASTA_TYPES = {"D": "L", "PS": "U"}
+# The 01.01.2025 edition gives border plants their country instead of no canton.
+# Other editions leave the canton empty, so these plants are dropped.
+WASTA_FOREIGN = ["Austria", "Deutschland", "France"]
+
+
+def harmonise_wasta_edition(df):
+    rename = {}
+    for col in df.columns:
+        key = col.replace(" ", "")
+        for start, name in WASTA_COLUMNS.items():
+            if key.startswith(start):
+                rename[col] = name
+    df = df.rename(columns=rename)
+    df["WKA-Typ"] = df["WKA-Typ"].replace(WASTA_TYPES)
+    df["ZE-Kanton"] = df["ZE-Kanton"].replace(WASTA_CANTON_INITIALS)
+    df.loc[df["ZE-Kanton"].isin(WASTA_FOREIGN), "ZE-Kanton"] = np.nan
+    return df
+
 
 def extract_hydro_capacity_at_year(df, yr):
+    df = harmonise_wasta_edition(df)
     df.rename({"ZE-Kanton": "Country"}, axis=1, inplace=True)
     # Keep only active power-plants
     df = df.loc[df["ZE-Status"] == "im Normalbetrieb"]
@@ -187,6 +248,10 @@ def run(dm_capacity, years_ots):
         2021: {"file_url": "nan", "local_filename": "data/hydro_power_2021.xlsx"},
         2022: {"file_url": "nan", "local_filename": "data/hydro_power_2022.xlsx"},
         2023: {"file_url": "nan", "local_filename": "data/hydro_power_2023.xlsx"},
+        # WASTA 01.01.2025 (state at 31.12.2024), BFE pubdb ID 11378
+        2024: {"file_url": "nan", "local_filename": "data/hydro_power_2024.xlsx"},
+        # WASTA 01.01.2026 (state at 31.12.2025), BFE pubdb ID 12597
+        2025: {"file_url": "nan", "local_filename": "data/hydro_power_2025.xlsx"},
     }
     dm_capacity_hydro_ots = extract_old_hydro_capacity_data(url_dict)
     # Create step function profile

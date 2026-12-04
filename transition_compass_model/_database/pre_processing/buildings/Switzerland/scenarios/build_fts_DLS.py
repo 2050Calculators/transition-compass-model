@@ -29,6 +29,7 @@ def floor_area_fts_dls(DM_buildings, lev):
     # TODO : update with the services update.
     dm_fts_floor_intensity = DM_buildings["fts"]["floor-intensity"][4].copy()
     idx = dm_fts_floor_intensity.idx
+    first_fts_year = dm_fts_floor_intensity.col_labels["Years"][0]
 
     dm_fts_floor_intensity.array[
         idx["Vaud"], 1:, idx["lfs_floor-intensity_space-cap"]
@@ -37,7 +38,7 @@ def floor_area_fts_dls(DM_buildings, lev):
         idx["Vaud"], idx[2050], idx["lfs_floor-intensity_space-cap"]
     ] = (
         dm_fts_floor_intensity.array[
-            idx["Vaud"], idx[2025], idx["lfs_floor-intensity_space-cap"]
+            idx["Vaud"], idx[first_fts_year], idx["lfs_floor-intensity_space-cap"]
         ]
         - 23.9
     )

@@ -1,6 +1,5 @@
 from processors.aviation_ots_pipeline_CH import run as aviation_ots_run
 from processors.aviation_part1_pipeline_CH import run as aviation_pt1_run
-from processors.electricity_emissions_pipeline import run as electricity_emission_run
 from processors.freight_efficiency_tech_share import run as freight_eff_tech_run
 from processors.freight_mode_other_fxa import run as freight_mode_other_run
 from processors.freight_mode_road_fxa import run as freight_mode_road_run
@@ -84,8 +83,6 @@ dm_lifetime = passenger_lifetime_run(
     mode_cat, tech_cat, years_ots, years_fts, country_list
 )
 
-print("Electricity emission - TO BE REMOVED")
-dm_elec_emission = electricity_emission_run(country_list, years_ots, years_fts)
 
 ## Constant Emission factors
 print("Load Emission factors")
@@ -200,7 +197,6 @@ DM_input = {
     "pkm_cap": dm_pkm_cap,
     "efficiency": dm_veh_eff,
     "lifetime": dm_lifetime,
-    "emissions_electricity": dm_elec_emission,
     "emission_factors": cdm_emissions_factors,
     "freight_tkm": DM_freight_ots["freight_tkm"],
     "freight_modal-share": DM_freight_ots["freight_modal-share"],

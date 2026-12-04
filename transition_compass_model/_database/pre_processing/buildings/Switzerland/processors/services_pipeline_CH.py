@@ -326,7 +326,7 @@ def energy_split_from_fuel_to_tech(
 #####################################
 ##   SERVICES TO ENERGY INTERFACE  ##
 #####################################
-def run(country_list, years_ots):
+def run(country_list, years_ots, rebuild=False):
     this_dir = os.path.dirname(os.path.abspath(__file__))
 
     # Get Water data for all cantons
@@ -400,7 +400,9 @@ def run(country_list, years_ots):
     )
     # Industry sectors linked to energy, like energy production and waste management, have been removed or edited
     # Remove gasoline and diesel which are for transport / machinery
-    dm_energy = fser.extract_national_energy_demand(table_id, local_filename)
+    dm_energy = fser.extract_national_energy_demand(
+        table_id, local_filename, rebuild=rebuild
+    )
     # The OFS table can have newer years than years_ots (e.g. 2024); keep only
     # years_ots so its years match the hot-water / space-heating data used below.
     dm_energy.filter(
@@ -415,7 +417,9 @@ def run(country_list, years_ots):
     local_filename = os.path.join(
         this_dir, "../data/employees_per_sector_canton.pickle"
     )
-    dm_employees = fser.extract_employees_per_sector_canton(table_id, local_filename)
+    dm_employees = fser.extract_employees_per_sector_canton(
+        table_id, local_filename, rebuild=rebuild
+    )
     dm_employees.filter(
         {"Years": [y for y in dm_employees.col_labels["Years"] if y in years_ots]},
         inplace=True,
@@ -608,6 +612,10 @@ def run(country_list, years_ots):
 
 
 if __name__ == "__main__":
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",
@@ -637,7 +645,5 @@ if __name__ == "__main__":
         "Zurich",
     ]
     country_list = cantons_en + ["Switzerland"]
-
-    years_ots = create_years_list(1990, 2023, 1)
 
     DM = run(country_list, years_ots)

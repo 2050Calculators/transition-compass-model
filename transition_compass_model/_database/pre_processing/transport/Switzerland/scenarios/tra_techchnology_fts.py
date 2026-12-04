@@ -8,8 +8,10 @@ import transition_compass_model._database.pre_processing.transport.Switzerland.g
 from transition_compass_model._database.pre_processing.transport.Switzerland.get_data_functions.demand_pkm_vkm import (
     extract_EP2050_transport_vkm_demand,
 )
+from transition_compass_model._database.pre_processing.transport.Switzerland.scenarios.scenario_helpers import (
+    line_from_baseyear,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
-    linear_fitting,
     my_pickle_dump,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
@@ -377,12 +379,20 @@ def car_efficiency_techno(DM_transport, lev):
         "PHEV-gasoline": reduction_2050_PHEV,
     }
     # Scénario 4:
-    # on applique la réduction de 2/3 pour 2025 et 2050 due à la réduction de la taille des véhicules.
+    # on applique en plus une réduction de 2/3 en 2050 due à la réduction de la taille
+    # des véhicules. Ligne droite depuis l'année de base jusqu'à 2050.
     reduction_map_4 = {cle: valeur * 2 / 3 for cle, valeur in reduction_map.items()}
 
     idx = dm_new_eff_4.idx
     idx0 = dm_new_eff_ots.idx
     for cat, reduction_2050 in reduction_map_4.items():
+        dm_new_eff_4.array[
+            :,
+            : idx[2050],
+            idx["tra_passenger_veh-efficiency_new"],
+            idx["LDV"],
+            idx[cat],
+        ] = np.nan
         dm_new_eff_4.array[
             :,
             idx[2050],
@@ -399,53 +409,12 @@ def car_efficiency_techno(DM_transport, lev):
             ]
             * reduction_2050
         )
-        dm_new_eff_4.array[
-            :,
-            1 : idx[2050],
-            idx["tra_passenger_veh-efficiency_new"],
-            idx["LDV"],
-            idx[cat],
-        ] = np.nan
-        dm_new_eff_4.array[
-            :,
-            idx[2025],
-            idx["tra_passenger_veh-efficiency_new"],
-            idx["LDV"],
-            idx[cat],
-        ] = (
-            2
-            / 3
-            * dm_new_eff_ots.array[
-                :,
-                idx0[2023],
-                idx0["tra_passenger_veh-efficiency_new"],
-                idx0["LDV"],
-                idx0[cat],
-            ]
-        )
 
-    # on réduit l'intensité énergétique des BEV car on vend 50% de véhicules intermédiaires dès 2025
+    # on réduit l'intensité énergétique des BEV car en 2050 on vend 50% de véhicules
+    # intermédiaires
     prop_VUS = 0.5
     # 0.11 kWh/km (11 kWh/100 km, a small electric car), converted to MJ/km
     efficiency_VUS = 0.11 * 3.6
-
-    efficiency_2025_bev = dm_new_eff_4.array[
-        :,
-        idx[2025],
-        idx["tra_passenger_veh-efficiency_new"],
-        idx["LDV"],
-        idx["BEV"],
-    ]
-    efficiency_2025_bev_vus = (
-        efficiency_2025_bev * (1 - prop_VUS) + efficiency_VUS * prop_VUS
-    )
-    dm_new_eff_4.array[
-        :,
-        idx[2025],
-        idx["tra_passenger_veh-efficiency_new"],
-        idx["LDV"],
-        idx["BEV"],
-    ] = efficiency_2025_bev_vus
 
     efficiency_2050_bev = dm_new_eff_4.array[
         :,
@@ -466,7 +435,7 @@ def car_efficiency_techno(DM_transport, lev):
         idx["BEV"],
     ] = efficiency_2050_bev_vus
 
-    linear_fitting(dm_new_eff_4, dm_new_eff_4.col_labels["Years"])
+    dm_new_eff_4 = line_from_baseyear(dm_new_eff_4, dm_new_eff_ots)
     DM_transport["fts"]["passenger_veh-efficiency_new"][4] = dm_new_eff_4
 
     return DM_transport

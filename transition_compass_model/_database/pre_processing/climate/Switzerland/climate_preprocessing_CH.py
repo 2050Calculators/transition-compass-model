@@ -1,3 +1,4 @@
+import os
 import pickle
 
 import numpy as np
@@ -8,18 +9,29 @@ from transition_compass_model._database.pre_processing.params import (
     years_fts,
     years_ots,
 )
-from transition_compass_model.model.common.auxiliary_functions import (
-    linear_fitting,
-    moving_average,
-)
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
 ####################################
 ######        CDD, HDD       #######
 ####################################
 
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Canton names in the cantonal csv files that differ from the names in country_list
+# Population-weighted degree-day table produced by hdd_cdd_meteoswiss_CH.py
+# (MeteoSwiss TabsD 1 km grid, BFS STATPOP weights). One value per region, year,
+# variable and base temperature Tb.
+DD_FILE = os.path.join(CURRENT_DIR, "data/meteoswiss_tabsd/hdd_cdd_annual_CH.csv")
+
+# variable in the csv -> (variable in the DataMatrix, unit)
+DD_VARIABLES = {
+    "HDD": ("clm_HDD", "daysK"),
+    "N_below": ("clm_days-below", "days"),
+    "CDD": ("clm_CDD", "daysK"),
+    "N_above": ("clm_days-above", "days"),
+}
+DAY_COUNT_VARIABLES = ["clm_days-below", "clm_days-above"]
+
+# Canton names in the csv that differ from the names in country_list
 CANTON_NAME_IN_FILE = {
     "Basel Landschaft": "Basel-Landschaft",
     "Basel Stadt": "Basel-Stadt",
@@ -29,271 +41,78 @@ CANTON_NAME_IN_FILE = {
 }
 
 
-# Data can be found here https://polybox.ethz.ch/index.php/s/UbbrQmssjTkXxY6
-def extract_Yasser_dataset(filename, variable, country):
-    df = pd.read_csv(filename)
-    if "canton" in df.columns:
-        name_in_file = CANTON_NAME_IN_FILE.get(country, country)
-        df = df.loc[df["canton"] == name_in_file]
-        if df.empty:
-            raise ValueError(f"Canton '{name_in_file}' not found in {filename}")
-        df.drop(columns="canton", inplace=True)
-    df = df.T
-    df.reset_index(inplace=True)
-    df.columns = ["Years", variable]
-    df["Country"] = country
-    dm = DataMatrix.create_from_df(df, 0)
+def load_degree_day_table(countries):
+    """Degree-day table as a DataMatrix: Country x Years x Variables x Categories1,
+    where Categories1 are the base temperatures Tb as strings ("-5" ... "30")."""
+    df = pd.read_csv(DD_FILE)
+    file_to_model = {v: k for k, v in CANTON_NAME_IN_FILE.items()}
+    df["region"] = df["region"].replace(file_to_model)
+    df["variable"] = df["variable"].map({k: v[0] for k, v in DD_VARIABLES.items()})
+    missing = set(countries) - set(df["region"])
+    if missing:
+        raise ValueError(f"Regions missing in {DD_FILE}: {sorted(missing)}")
+
+    years = sorted(int(y) for y in df["year"].unique())
+    tbs = sorted(df["Tb"].unique())
+    variables = [v[0] for v in DD_VARIABLES.values()]
+    index = pd.MultiIndex.from_product([countries, years, variables, tbs])
+    values = df.set_index(["region", "year", "variable", "Tb"])["value"].reindex(index)
+    if values.isna().any():
+        raise ValueError("Incomplete degree-day table")
+
+    dm = DataMatrix(
+        col_labels={
+            "Country": list(countries),
+            "Years": years,
+            "Variables": variables,
+            "Categories1": [f"{tb:g}" for tb in tbs],
+        },
+        units={v[0]: v[1] for v in DD_VARIABLES.values()},
+    )
+    dm.array = values.to_numpy().reshape(dm.array.shape)
+    # Other sectors combine DataMatrices by position, so keep the alphabetical order
+    # used by the other pickles (not the order of country_list)
+    dm.sort("Country")
     return dm
 
 
-def join_ots_fts_Yasser_dataset(dm_ots, dm_fts, years_fts):
-    dm = dm_fts.copy()
+def extrapolate_trend(dm, years_out):
+    """Placeholder forecast until the CH2025 scenarios are processed: ordinary
+    least-squares linear trend over all observed years, per country, variable and Tb,
+    evaluated at years_out. Degree-days are clipped at 0, day counts to [0, 365]."""
+    years_obs = np.array(dm.col_labels["Years"], dtype=float)
+    y = np.moveaxis(dm.array, 1, 0)  # years first
+    slope, intercept = np.polyfit(years_obs, y.reshape(len(years_obs), -1), 1)
+    out = intercept + slope * np.array(years_out, dtype=float)[:, np.newaxis]
+    out = np.moveaxis(out.reshape((len(years_out),) + y.shape[1:]), 0, 1)
 
-    for i in range(3):
-        window_size = 5  # Change window size to control the smoothing effect
-        data_smooth = moving_average(
-            dm.array, window_size, axis=dm.dim_labels.index("Years")
+    dm_out = DataMatrix(
+        col_labels={**dm.col_labels, "Years": list(years_out)}, units=dm.units
+    )
+    dm_out.array = np.maximum(out, 0)
+    idx = dm_out.idx
+    for var in DAY_COUNT_VARIABLES:
+        dm_out.array[:, :, idx[var], ...] = np.minimum(
+            dm_out.array[:, :, idx[var], ...], 365
         )
-        dm.array[:, 2:-2, ...] = data_smooth
-
-    dm.filter({"Years": years_fts}, inplace=True)
-
-    dm.append(dm_ots, dim="Years")
-    dm.sort("Years")
-
-    return dm
+    return dm_out
 
 
-def extract_CDD_HDD_from_Yasser_dataset(years_fts, country_list):
-    ots_folder = "data/historical_meteoswiss/"
-    fts_folder = "data/ch2018_climate_models/"
-    swiss_file_CDD = ots_folder + "historical_meteoswiss_national_CDD.csv"
-    swiss_file_HDD = ots_folder + "historical_meteoswiss_national_HDD.csv"
-    swiss_file_CDD_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_national_CDD.csv"
-    )
-    swiss_file_HDD_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_national_HDD.csv"
-    )
-    canton_file_CDD = ots_folder + "historical_meteoswiss_cantonal_CDD.csv"
-    canton_file_HDD = ots_folder + "historical_meteoswiss_cantonal_HDD.csv"
-    canton_file_CDD_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_cantonal_CDD.csv"
-    )
-    canton_file_HDD_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_cantonal_HDD.csv"
-    )
+dm_dd = load_degree_day_table(country_list)
+missing_ots = set(years_ots) - set(dm_dd.col_labels["Years"])
+if missing_ots:
+    raise ValueError(f"Degree-day table has no data for {sorted(missing_ots)}")
 
-    mapping = {
-        "CDD": {
-            "Switzerland": (swiss_file_CDD, swiss_file_CDD_fts),
-        },
-        "HDD": {"Switzerland": (swiss_file_HDD, swiss_file_HDD_fts)},
-    }
+dm_dd_ots = dm_dd.filter({"Years": years_ots})
+dm_dd_fts = extrapolate_trend(dm_dd, years_fts)
 
-    canton_list = [c for c in country_list if c != "Switzerland"]
-    for canton in canton_list:
-        mapping["CDD"][canton] = (canton_file_CDD, canton_file_CDD_fts)
-        mapping["HDD"][canton] = (canton_file_HDD, canton_file_HDD_fts)
+# One DataMatrix under the "temp" lever: HDD, CDD and day counts for every base
+# temperature Tb. Buildings derives the metrics it needs (incl. AC uptake) from it.
+DM_climate_new = {
+    "ots": {"temp": dm_dd_ots},
+    "fts": {"temp": {lev: dm_dd_fts.copy() for lev in range(1, 5)}},
+}
 
-    name_var = {"CDD": "clm_CDD[daysK]", "HDD": "clm_HDD[daysK]"}
-
-    for HCDD, country_file in mapping.items():
-        for country, files in country_file.items():
-            dm_ots = extract_Yasser_dataset(files[0], name_var[HCDD], country)
-            dm_fts = extract_Yasser_dataset(files[1], name_var[HCDD], country)
-            dm = join_ots_fts_Yasser_dataset(dm_ots, dm_fts, years_fts)
-            if "dm_all" in locals():
-                dm_all.append(dm, dim="Country")
-            else:
-                dm_all = dm
-        if "dm_HCDD" in locals():
-            dm_HCDD.append(dm_all, dim="Variables")  # noqa: F823
-        else:
-            dm_HCDD = dm_all.copy()
-        del dm_all
-
-    return dm_HCDD
-
-
-def extract_days_Tbase_from_Yasser_dataset(years_fts, country_list):
-    ots_folder = "data/historical_meteoswiss/"
-    fts_folder = "data/ch2018_climate_models/"
-    swiss_file_Nabove = ots_folder + "historical_meteoswiss_national_above_tbase.csv"
-    swiss_file_Nbelow = ots_folder + "historical_meteoswiss_national_below_tbase.csv"
-    swiss_file_Nabove_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_national_above_tbase.csv"
-    )
-    swiss_file_Nbelow_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_national_below_tbase.csv"
-    )
-    canton_file_Nabove = ots_folder + "historical_meteoswiss_cantonal_above_tbase.csv"
-    canton_file_Nbelow = ots_folder + "historical_meteoswiss_cantonal_below_tbase.csv"
-    canton_file_Nabove_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_cantonal_above_tbase.csv"
-    )
-    canton_file_Nbelow_fts = (
-        fts_folder + "CLMCOM-CCLM4_ECEARTH_EUR11_RCP85_cantonal_below_tbase.csv"
-    )
-
-    mapping = {
-        "Nabove": {
-            "Switzerland": (swiss_file_Nabove, swiss_file_Nabove_fts),
-        },
-        "Nbelow": {
-            "Switzerland": (swiss_file_Nbelow, swiss_file_Nbelow_fts),
-        },
-    }
-    canton_list = [c for c in country_list if c != "Switzerland"]
-    for canton in canton_list:
-        mapping["Nabove"][canton] = (canton_file_Nabove, canton_file_Nabove_fts)
-        mapping["Nbelow"][canton] = (canton_file_Nbelow, canton_file_Nbelow_fts)
-
-    name_var = {
-        "Nabove": "clm_days-above-24[days]",
-        "Nbelow": "clm_days-below-15[days]",
-    }
-
-    for N, country_file in mapping.items():
-        for country, files in country_file.items():
-            dm_ots = extract_Yasser_dataset(files[0], name_var[N], country)
-            dm_fts = extract_Yasser_dataset(files[1], name_var[N], country)
-            dm = join_ots_fts_Yasser_dataset(dm_ots, dm_fts, years_fts)
-            if "dm_all" in locals():
-                dm_all.append(dm, dim="Country")
-            else:
-                dm_all = dm
-        if "dm_N" in locals():
-            dm_N.append(dm_all, dim="Variables")  # noqa: F823
-        else:
-            dm_N = dm_all.copy()
-        del dm_all
-    return dm_N
-
-
-def dummy_update_DM_module_baseyear(DM_old):
-    DM_new = {"ots": dict(), "fts": dict()}
-    # key = 'fts', 'ots'
-    for lever in DM_old["ots"]:
-        DM_new["ots"][lever] = dict()
-        DM_new["fts"][lever] = dict()
-        for dm_name in DM_old["ots"][lever]:
-            dm_ots = DM_old["ots"][lever][dm_name].copy()
-            dm_fts = DM_old["fts"][lever][dm_name][1]
-            years_ots_missing = list(set(years_ots) - set(dm_ots.col_labels["Years"]))
-            dm_ots.add(np.nan, dummy=True, dim="Years", col_label=years_ots_missing)
-            dm_ots.sort("Years")
-            first_fts_year = dm_fts.col_labels["Years"][0]
-            if first_fts_year in years_ots:
-                idx = dm_ots.idx
-                dm_ots.array[:, idx[first_fts_year], ...] = dm_fts.array[:, 0, ...]
-            linear_fitting(dm_ots, dm_ots.col_labels["Years"])
-            DM_new["ots"][lever][dm_name] = dm_ots
-            DM_new["fts"][lever][dm_name] = dict()
-            for level in range(4):
-                level = level + 1
-                dm_fts_old = DM_old["fts"][lever][dm_name][level]
-                DM_new["fts"][lever][dm_name][level] = dm_fts_old.filter(
-                    {"Years": years_fts}
-                )
-
-    return DM_new
-
-
-def filter_country_DM(cntr_list, DM):
-    for lever in DM["ots"]:
-        for dm_name in DM["ots"][lever]:
-            dm_ots = DM["ots"][lever][dm_name]
-            dm_ots.filter({"Country": cntr_list}, inplace=True)
-            DM["ots"][lever][dm_name] = dm_ots
-            for level in range(4):
-                level = level + 1
-                dm_fts = DM["fts"][lever][dm_name][level]
-                dm_fts.filter({"Country": cntr_list}, inplace=True)
-                DM["fts"][lever][dm_name][level] = dm_fts
-
-    return DM
-
-
-def compute_cooling_uptake(dm_CDD_ots, dict_CDD_fts):
-    def strictly_increasing(dm):
-        idx = dm.idx
-        for yr in dm.col_labels["Years"][0:-1]:
-            dm.array[:, idx[yr] + 1, ...] = np.maximum(
-                dm.array[:, idx[yr] + 1, ...], dm.array[:, idx[yr], ...]
-            )
-        return dm
-
-    ####   Cooling uptake   ####
-    # uptake = 0.815 x (1 − e−0.00225 CDD)
-    arr = 0.815 * (1 - np.exp(-0.00225 * dm_CDD_ots[:, :, "clm_CDD"]))
-    idx_ots = [dm_CDD_ots.idx[yr] for yr in years_ots]
-    arr_ots = arr[:, idx_ots]
-    for i in range(10):
-        window_size = 5
-        data_smooth = moving_average(arr_ots, window_size, axis=1)
-        arr_ots[:, 2:-2, ...] = data_smooth
-        arr_ots[:, 0, ...] = data_smooth[:, 0]
-        arr_ots[:, 1, ...] = data_smooth[:, 0]
-        arr_ots[:, -1, ...] = data_smooth[:, -1]
-        arr_ots[:, -2, ...] = data_smooth[:, -1]
-    arr[:, idx_ots[2:-2]] = arr_ots[:, 2:-2, ...]
-    for i in [0, 1, -1, -2]:
-        arr[:, idx_ots[i]] = np.nan
-    dm_CDD_ots.add(
-        arr, dim="Variables", col_label="clm_AC-uptake", dummy=True, unit="%"
-    )
-    linear_fitting(dm_CDD_ots, dm_CDD_ots.col_labels["Years"])
-    dm_uptake_ots = dm_CDD_ots.filter({"Variables": ["clm_AC-uptake"]})
-    dm_uptake_ots = strictly_increasing(dm_uptake_ots)
-
-    dict_uptake_fts = dict()
-    for lev in range(4):
-        lev = lev + 1
-        dm_CDD_fts = dict_CDD_fts[lev].copy()
-        idx = dm_CDD_fts.idx
-        arr = 0.815 * (1 - np.exp(-0.00225 * dm_CDD_fts.array[:, :, idx["clm_CDD"]]))
-        arr[:, 0:-1] = np.nan
-        dm_CDD_fts.add(arr, dim="Variables", col_label="clm_AC-uptake", unit="%")
-        dm_uptake_fts = dm_CDD_fts.filter({"Variables": ["clm_AC-uptake"]})
-        dm_uptake_fts.append(dm_uptake_ots, dim="Years")
-        dm_uptake_fts.sort("Years")
-        dm_uptake_fts.fill_nans("Years")
-        dm_uptake_fts = strictly_increasing(dm_uptake_fts)
-        dm_uptake_fts.filter({"Years": years_fts}, inplace=True)
-        dict_uptake_fts[lev] = dm_uptake_fts
-
-    return dm_uptake_ots, dict_uptake_fts
-
-
-dm_HCDD = extract_CDD_HDD_from_Yasser_dataset(years_fts, country_list)
-
-dm_N = extract_days_Tbase_from_Yasser_dataset(years_fts, country_list)
-
-dm_all = dm_HCDD.copy()
-dm_all.append(dm_N, dim="Variables")
-
-DM_climate_new = {"ots": {}, "fts": {"temp": {}}}
-
-DM_climate_new["ots"] = {"temp": dm_all.filter({"Years": years_ots})}
-
-for lev in range(4):
-    lev = lev + 1
-    DM_climate_new["fts"]["temp"][lev] = dm_all.filter({"Years": years_fts})
-
-#########################
-####    AC UPTAKE    ####
-#########################
-dict_fts = DM_climate_new["fts"]["temp"].copy()
-dm_ots = DM_climate_new["ots"]["temp"].copy()
-dm_uptake_ots, dict_uptake_fts = compute_cooling_uptake(dm_ots, dict_fts)
-DM_climate_new["ots"]["temp"].append(dm_uptake_ots, dim="Variables")
-for lev in range(4):
-    lev = lev + 1
-    DM_climate_new["fts"]["temp"][lev].append(dict_uptake_fts[lev], dim="Variables")
-
-file = "../../../data/datamatrix/climate.pickle"
+file = os.path.join(CURRENT_DIR, "../../../data/datamatrix/climate.pickle")
 with open(file, "wb") as handle:
     pickle.dump(DM_climate_new, handle, protocol=pickle.HIGHEST_PROTOCOL)
-
-print("Hello")

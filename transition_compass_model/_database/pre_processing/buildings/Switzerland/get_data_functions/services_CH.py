@@ -430,11 +430,11 @@ def extract_services_renovation_rate_EP2050(
     return {"ots": dm_ots, "fts": {"wwb": dm_wwb, "zero": dm_zero}}
 
 
-def extract_national_energy_demand(table_id, file):
-    try:
+def extract_national_energy_demand(table_id, file, rebuild=False):
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_energy = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
 
         # Remove freight transport energy demand
@@ -531,11 +531,11 @@ def extract_national_energy_demand(table_id, file):
     return dm_energy
 
 
-def extract_employees_per_sector_canton(table_id, file):
-    try:
+def extract_employees_per_sector_canton(table_id, file, rebuild=False):
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_employees = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
 
         filter = {
