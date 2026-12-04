@@ -6,6 +6,7 @@ import transition_compass_model.model.ammonia.workflows as wkf
 from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.interface_class import Interface
 
@@ -28,7 +29,12 @@ def read_data(DM_ammonia, lever_setting):
 
 
 def ammonia(
-    lever_setting, years_setting, DM_input, interface=Interface(), calibration=True
+    lever_setting,
+    years_setting,
+    DM_input,
+    interface=Interface(),
+    calibration=True,
+    write_pickle=False,
 ):
     # ammonia data file
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
@@ -204,7 +210,8 @@ def ammonia(
     # dm_airpoll = ammonia_airpollution_interface(DM_material_production, DM_energy_demand)
     # interface.add_link(from_sector='ammonia', to_sector='air-pollution', dm=dm_airpoll)
 
-    # return
+    if write_pickle:
+        write_interface_pickles(interface, "ammonia")
     return results_run
 
 

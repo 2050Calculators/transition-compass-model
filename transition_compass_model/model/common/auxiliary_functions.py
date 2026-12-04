@@ -1479,6 +1479,20 @@ def my_pickle_dump(
     return
 
 
+def write_interface_pickles(interface, from_sector):
+    # Called at the end of each sector, before downstream sectors mutate the links
+    folder = os.path.join(os.path.dirname(__file__), "../../_database/data/interface")
+    for (frm, to), DM in interface.link.items():
+        if frm == from_sector:
+            f = os.path.join(folder, f"{frm}_to_{to}.pickle")
+            try:  # keep the regions not in this run
+                my_pickle_dump(DM, f)
+            except Exception as e:  # stale year axis, LFS pointer, ...
+                print(f"Overwriting {os.path.basename(f)}, cannot merge: {e!s:.100}")
+                with open(f, "wb") as handle:
+                    pickle.dump(DM, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def check_country_in_dm(DM, country_list, file=None):
     for key in DM:
         if key != "constant":

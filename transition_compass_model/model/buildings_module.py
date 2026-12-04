@@ -9,8 +9,8 @@ from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     dm_add_missing_variables,
     filter_country_and_load_data_from_pickles,
-    my_pickle_dump,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.interface_class import Interface
 
@@ -84,7 +84,9 @@ def read_data(DM_buildings, lever_setting):
     )
 
 
-def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
+def buildings(
+    lever_setting, years_setting, DM_input, interface=Interface(), write_pickle=False
+):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     # Read data into workflow datamatrix dictionaries
     (
@@ -253,15 +255,6 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         "services_all": DM_hotwater_out["nonres"]["energy"],
     }
 
-    write_pickle = False
-    if write_pickle:
-        current_file_directory = os.path.dirname(os.path.abspath(__file__))
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/buildings_to_energy.pickle",
-        )
-        my_pickle_dump(DM_inter_energy, f)
-
     interface.add_link(from_sector="buildings", to_sector="energy", dm=DM_inter_energy)
 
     # this_dir = os.path.dirname(os.path.abspath(__file__))
@@ -302,6 +295,8 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         from_sector="buildings", to_sector="oil-refinery", dm=DM_energy_out["refinery"]
     )
 
+    if write_pickle:
+        write_interface_pickles(interface, "buildings")
     return results_run, KPI
 
 

@@ -7,6 +7,7 @@ import pickle  # read/write the data in pickle
 from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
     read_level_data,
+    write_interface_pickles,
 )
 
 # Import Class
@@ -74,7 +75,12 @@ def variables_to_tpe(dm_dd):
 
 # CORE module
 def climate(
-    lever_setting, years_setting, DM_input, interface=Interface(), calibration=False
+    lever_setting,
+    years_setting,
+    DM_input,
+    interface=Interface(),
+    calibration=False,
+    write_pickle=False,
 ):
     # climate data file
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +95,8 @@ def climate(
 
     # TODO: interface water when water is ready
 
+    if write_pickle:
+        write_interface_pickles(interface, "climate")
     return results_run
 
 

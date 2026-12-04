@@ -6,8 +6,8 @@ import transition_compass_model.model.transport.interfaces as inter
 import transition_compass_model.model.transport.workflows as wkf
 from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
-    my_pickle_dump,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.config_loader import load_lever_config
 from transition_compass_model.model.common.interface_class import Interface
@@ -76,7 +76,9 @@ def read_data(DM_transport, lever_setting):
     return DM_passenger, DM_freight, DM_other, cdm_const
 
 
-def transport(lever_setting, years_setting, DM_input, interface=Interface()):
+def transport(
+    lever_setting, years_setting, DM_input, interface=Interface(), write_pickle=False
+):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     DM_passenger, DM_freight, DM_other, cdm_const = read_data(DM_input, lever_setting)
 
@@ -194,14 +196,6 @@ def transport(lever_setting, years_setting, DM_input, interface=Interface()):
     interface.add_link(from_sector="transport", to_sector="industry", dm=DM_industry)
     interface.add_link(from_sector="transport", to_sector="lca", dm=DM_industry)
 
-    write_pickle = False
-    if write_pickle:
-        current_file_directory = os.path.dirname(os.path.abspath(__file__))
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/transport_to_lca.pickle",
-        )
-        my_pickle_dump(DM_industry, f)
     # interface.add_link(from_sector='transport', to_sector='minerals', dm=DM_minerals)
 
     # Emissions: outbound aviation in "aviation"; round-trip in "aviation-roundtrip"
@@ -228,6 +222,8 @@ def transport(lever_setting, years_setting, DM_input, interface=Interface()):
         dm_aviation_local=dm_aviation_local,
         years_setting=years_setting,
     )
+    if write_pickle:
+        write_interface_pickles(interface, "transport")
     return results_run, KPI
 
 
