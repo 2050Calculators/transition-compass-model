@@ -6,7 +6,6 @@ import transition_compass_model._database.pre_processing.buildings.Switzerland.g
 
 # from src.api.routes import country_list
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     linear_fitting,
     load_pop,
     save_url_to_file,
@@ -49,7 +48,10 @@ def run(country_list, years_ots):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",

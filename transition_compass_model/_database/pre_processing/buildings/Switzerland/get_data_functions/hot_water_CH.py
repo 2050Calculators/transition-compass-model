@@ -87,7 +87,7 @@ def clean_country_names(dm):
     return dm
 
 
-def extract_hotwater_technologies_v2(file, agency, dataflow):
+def extract_hotwater_technologies_v2(file, agency, dataflow, rebuild=False):
     """Extrcat hotwater data from the ofs database  "Buildings by canton, building category, main energy source for heating, main energy source for hot water and construction period"
 
 
@@ -103,10 +103,10 @@ def extract_hotwater_technologies_v2(file, agency, dataflow):
     """
     # Domaine de l'énergie: bâtiments selon le canton, le type de bâtiment, l'époque de construction, le type de chauffage,
     # la production d'eau chaude, les agents énergétiques utilisés pour le chauffage et l'eau chaude
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_hw = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
         # Extract buildings floor area
         dm_hw = None

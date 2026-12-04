@@ -3,7 +3,6 @@ import os
 import numpy as np
 
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     filter_country_and_load_data_from_pickles,
     load_pop,
     my_pickle_dump,
@@ -60,12 +59,14 @@ def run(DM_buildings, years_ots, years_fts):
 
 
 if __name__ == "__main__":
+    from transition_compass_model._database.pre_processing.params import (
+        years_fts,
+        years_ots,
+    )
+
     country_list = ["Switzerland", "Vaud"]
 
     DM_buildings = filter_country_and_load_data_from_pickles(country_list, "buildings")
     DM_buildings = DM_buildings["buildings"]
-
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
 
     run(DM_buildings, years_ots, years_fts)

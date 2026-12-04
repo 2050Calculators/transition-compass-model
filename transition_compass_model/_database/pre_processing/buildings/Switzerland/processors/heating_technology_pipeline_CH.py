@@ -15,7 +15,6 @@ from transition_compass_model._database.pre_processing.buildings.Switzerland.get
 )
 from transition_compass_model.model.common.auxiliary_functions import (
     add_dummy_country_to_DM,
-    create_years_list,
     dm_add_missing_variables,
     extrapolate_missing_years_based_on_per_capita,
     linear_fitting,
@@ -243,7 +242,7 @@ def adjust_tech_mix(dm_tech_mix, dm_apt):
     return dm_tech_mix
 
 
-def run(global_var, dm_all, country_list, years_ots):
+def run(global_var, dm_all, country_list, years_ots, rebuild=False):
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",
@@ -328,6 +327,7 @@ def run(global_var, dm_all, country_list, years_ots):
         dataflow,
         construction_period_envelope_cat_sfh,
         construction_period_envelope_cat_mfh,
+        rebuild=rebuild,
     )
 
     dm_heating_tech.drop("Categories2", "other")
@@ -356,7 +356,7 @@ def run(global_var, dm_all, country_list, years_ots):
             this_dir, "../data/bld_apartments_per_bld_type_new_swiss_stat.pickle"
         )
         dm_apt = extract_nb_of_apartments_per_building_type_v2(
-            file, agency, dataflow, cantons_en
+            file, agency, dataflow, cantons_en, rebuild=rebuild
         )
         # Extrapolate number of apartments based on apt/pop
         dm_apt = extrapolate_missing_years_based_on_per_capita(
@@ -488,7 +488,9 @@ if __name__ == "__main__":
     from floor_area_pipeline_CH import run as floor_area_run
     from renovation_pipeline_CH import run as renovation_run
 
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
 
     global_var = load_construction_period_param()
 

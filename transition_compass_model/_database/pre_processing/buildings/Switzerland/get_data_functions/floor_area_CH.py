@@ -72,7 +72,9 @@ def compute_avg_floor_area(dm_floor_area, years_ots):
     return dm
 
 
-def extract_floor_area_stock_all_cantons_swiss_stat_raw(file, agency, dataflow):
+def extract_floor_area_stock_all_cantons_swiss_stat_raw(
+    file, agency, dataflow, rebuild=False
+):
     """Extract data from the api databse
     Logements selon les niveaux géographiques institutionnels, la catégorie de bâtiment, la surface du logement et l'époque de construction
 
@@ -83,10 +85,10 @@ def extract_floor_area_stock_all_cantons_swiss_stat_raw(file, agency, dataflow):
     Returns:
             DataMatrix : raw data form the api
     """
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_floor_area = pickle.load(handle)
-    except OSError:
+    else:
         dm_floor_area = None
         structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
 
@@ -299,7 +301,7 @@ def _compute_bld_surface_distribution(dm_floor_area: DataMatrix) -> DataMatrix:
     return dm_mean_surface_per_cat
 
 
-def extract_stock_floor_area(file, agency, dataflow):
+def extract_stock_floor_area(file, agency, dataflow, rebuild=False):
     """
     Extract data from the datasaet :  Dwellings by geographical institutional levels, building category, floor space, and construction period
     Observation period : 2012-2025
@@ -314,7 +316,7 @@ def extract_stock_floor_area(file, agency, dataflow):
     """
     # call the api
     dm_floor_area = extract_floor_area_stock_all_cantons_swiss_stat_raw(
-        file, agency, dataflow
+        file, agency, dataflow, rebuild=rebuild
     )
 
     # preprocess the data
@@ -359,9 +361,9 @@ def extract_stock_floor_area(file, agency, dataflow):
     return dm_floor_area, dm_num_bld
 
 
-def extract_stock_floor_area_num_bld(file, agency, dataflow):
+def extract_stock_floor_area_num_bld(file, agency, dataflow, rebuild=False):
     dm_floor_area = extract_floor_area_stock_all_cantons_swiss_stat_raw(
-        file, agency, dataflow
+        file, agency, dataflow, rebuild=rebuild
     )
 
     dm_floor_area.groupby(
@@ -426,7 +428,9 @@ def extract_stock_floor_area_num_bld(file, agency, dataflow):
     return dm_floor_area, dm_num_bld, dm_num_bld_per_size_per_type
 
 
-def compute_floor_area_stock_v2(dm_pop, cat_map_sfh, cat_map_mfh, years_ots):
+def compute_floor_area_stock_v2(
+    dm_pop, cat_map_sfh, cat_map_mfh, years_ots, rebuild=False
+):
     # Computes:
     #   floor-area stock in m2 by sfh and mfh,
     #   2023 split also by envelope category
@@ -438,7 +442,7 @@ def compute_floor_area_stock_v2(dm_pop, cat_map_sfh, cat_map_mfh, years_ots):
         this_dir, "../data/bld_floor-area_stock_all_cantons_swiss_stat.pickle"
     )
     dm_stock_area, dm_num_bld = extract_stock_floor_area(
-        file_swiss_stat, agency, dataflow
+        file_swiss_stat, agency, dataflow, rebuild=rebuild
     )
 
     dm_stock_area.filter({"Years": years_ots}, inplace=True)
@@ -486,11 +490,11 @@ def compute_floor_area_stock_v2(dm_pop, cat_map_sfh, cat_map_mfh, years_ots):
     return dm_stock_tot, dm_stock_cat, dm_avg_floor_area
 
 
-def extract_bld_new_buildings_1(table_id, file, years_ots):
-    try:
+def extract_bld_new_buildings_1(table_id, file, years_ots, rebuild=False):
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_new_area = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
         cantons_list = [
             var
@@ -692,7 +696,7 @@ def compute_waste(dm_stock_tot, dm_new_tot, years_ots):
         dm[:, :, "bld_floor-area_waste", ...]
         / dm[:, :, "bld_floor-area_stock_tm1", ...]
     )
-    avg_idx = [years_ots.index(yr) for yr in years_ots if 2015 <= yr <= 2023]
+    avg_idx = [years_ots.index(yr) for yr in years_ots if 2015 <= yr <= years_ots[-1]]
     avg_dem_rate = np.nanmean(
         np.maximum(0, dem_rate_raw[:, avg_idx, ...]), axis=1, keepdims=True
     )
@@ -762,7 +766,9 @@ def compute_floor_area_new_cat(dm_new_tot, cat_map):
     return dm_new_cat
 
 
-def extract_nb_of_apartments_per_building_type_v2(file, agency, dataflow, cantons_en):
+def extract_nb_of_apartments_per_building_type_v2(
+    file, agency, dataflow, cantons_en, rebuild=False
+):
     """
     Extract data from the datasaet :  Dwellings by geographical institutional levels, building category, floor space, and construction period
     Observation period : 2012-2025
@@ -776,10 +782,10 @@ def extract_nb_of_apartments_per_building_type_v2(file, agency, dataflow, canton
     Returns:
         DataMatrix: With the average floor area of the stock
     """
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_nb_bld = pickle.load(handle)
-    except OSError:
+    else:
         dm_nb_bld = None
         structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
         # cantons_list = [
