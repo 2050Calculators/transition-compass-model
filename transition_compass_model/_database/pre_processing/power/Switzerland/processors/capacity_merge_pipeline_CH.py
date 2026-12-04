@@ -66,8 +66,8 @@ def run(
         dm_capacity["Switzerland", yr, "pow_capacity-Pmax", :] = dm_CH[
             "Switzerland", yr, "pow_capacity-Pmax", :
         ]
-    # Avoid 2025 discontinuity (especially in PV)
-    dm_capacity["Switzerland", 2025, "pow_capacity-Pmax", :] = np.nan
+    # Avoid a discontinuity in the first forecast year (especially in PV)
+    dm_capacity["Switzerland", years_fts[0], "pow_capacity-Pmax", :] = np.nan
     dm_capacity.fill_nans("Years")
 
     # SECTION - Add installed capacity to pickle
