@@ -34,6 +34,8 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
     with open(ammonia_pickle_file, "rb") as handle:
         DM_amm_ch = pickle.load(handle)
 
+    canton_name = country_list[0]
+
     # ---- Industry FTS ----
     DM_industry["fts"] = {}
 
@@ -62,7 +64,7 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
             dm_temp = (
                 DM_ch["fts"][lev][level].filter({"Country": ["Switzerland"]}).copy()
             )
-            dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+            dm_temp.rename_col("Switzerland", canton_name, dim="Country")
             DM_industry["fts"][lev][level] = dm_temp
 
     # Save Vaud industry data into the main industry.pickle
@@ -89,7 +91,7 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
             dm_temp = (
                 DM_amm_ch["fts"][lev][level].filter({"Country": ["Switzerland"]}).copy()
             )
-            dm_temp.rename_col("Switzerland", "Vaud", dim="Country")
+            dm_temp.rename_col("Switzerland", canton_name, dim="Country")
             DM_ammonia["fts"][lev][level] = dm_temp
 
     # Save Vaud ammonia data into the main ammonia.pickle

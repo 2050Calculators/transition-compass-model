@@ -553,12 +553,20 @@ def get_excel_file_sheets(file_url, local_filename):
     )
     df_index = df_index[1:]  # take the data less the header row
     sheet_fleet = list(
-        df_index.loc[df_index["Theme"] == "Moyens de transport: véhicules "].Sheet
+        df_index.loc[
+            df_index["Theme"].str.strip() == "Moyens de transport: véhicules"
+        ].Sheet
     )[0]
     sheet_passenger = list(
-        df_index.loc[df_index["Theme"] == "Personnes transportées"].Sheet
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes transportées", "Voyageurs transportés"])
+        ].Sheet
     )[0]
-    sheet_pkm = list(df_index.loc[df_index["Theme"] == "Personnes-kilomètres"].Sheet)[0]
+    sheet_pkm = list(
+        df_index.loc[
+            df_index["Theme"].isin(["Personnes-kilomètres", "Voyageurs-kilomètres"])
+        ].Sheet
+    )[0]
     sheet_vkm = list(
         df_index.loc[
             df_index["Theme"]
@@ -704,6 +712,7 @@ def extract_public_passenger_fleet(df, years_ots):
         "Autobus",
     ]
     df_pass_public_veh = df.loc[vehicles_vars].copy()
+
     df_pass_public_veh = df_pass_public_veh.apply(
         lambda col: pd.to_numeric(col, errors="coerce")
     )

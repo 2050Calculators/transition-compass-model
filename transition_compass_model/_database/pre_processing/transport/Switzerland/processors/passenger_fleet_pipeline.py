@@ -480,6 +480,18 @@ def run(dm_pkm, years_ots):
     # ... which are then removed from LDV ("Passenger vehicles")
     dm_pass_fleet = subtract_buses_from_LDV_stock(dm_pass_fleet, dm_public_fleet)
 
+    # BFS "Voitures voyageurs" counts individual carriages/EMU elements; model material-
+    # decomposition constants are calibrated against JRC EU representative train configs.
+    # Divide by the EU/CH util-rate ratio so all downstream computations (renewal-rate,
+    # waste, utilisation-rate) are in EU-equivalent config units.
+    # Rail:      EU util_rate 165 917 / CH util_rate 26 726 ≈ 6.2 carriages/config
+    #   https://doi.org/10.2760/26685 (JRC IDEES 2015, transport annex)
+    # Metrotram: EU util_rate 113 046 / CH util_rate 47 826 ≈ 2.4 cars/config
+    #   https://www.bfs.admin.ch/asset/fr/36202624 (BFS OFS su-f-11-TP-ZR)
+    _idx_pub = dm_public_fleet.idx
+    dm_public_fleet.array[:, :, :, _idx_pub["rail"], :] /= 6.2
+    dm_public_fleet.array[:, :, :, _idx_pub["metrotram"], :] /= 2.4
+
     dm_private_fleet = dm_pass_fleet
     dm_private_fleet.append(dm_pass_new_fleet, dim="Variables")
 

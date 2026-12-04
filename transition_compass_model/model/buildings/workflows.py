@@ -198,7 +198,6 @@ def compute_stock_fts(DM, years_ots, years_fts):
                 f"bld renovation {ti}: {not_renovated.sum():,.0f} m2 not renovated "
                 "(no stock left to renovate)"
             )
-
         # TOTAL: n_t = s(t) - s(t-1) + w(t) (without cat split), never negative.
         # If demand falls below the stock left after demolition, nothing is built
         # and the extra floor area is vacant (not heated). Vacancy is recomputed
@@ -368,6 +367,7 @@ def bld_floor_area_workflow(DM_floor_area, dm_lfs, cdm_const, years_ots, years_f
         - dm_bld_ots.array[:, :, idx["bld_floor-area_renovated"], ...]
     )
     arr_new = np.maximum(arr_new, 0)
+    arr_new[:, 0, ...] = arr_new[:, 1, ...]  # first OTS year has no t-1; copy next year
     dm_bld_ots.add(arr_new, dim="Variables", unit="m2", col_label="bld_floor-area_new")
 
     # SECTION FTS
