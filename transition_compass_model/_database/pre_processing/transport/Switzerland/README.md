@@ -618,7 +618,8 @@ levels instead (step 6).
      between 0 and 1 and renormalised. With this trend, no new combustion cars are sold
      by 2050.
    - Occupancy: vkm per person extended from 2000–2019 (at least 0; 2W vkm never above its
-     pkm), occupancy = pkm / vkm.
+     pkm), occupancy = pkm / vkm, computed for Switzerland and copied to every canton (as
+     in the historical data).
    - Utilisation rate: the 2010–2019 trend gives the 2050 value. Years in between are a
      straight line from the 2025 value, to avoid a jump after COVID.
    - Efficiency of new vehicles: held at 2025.
