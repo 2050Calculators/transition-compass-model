@@ -12,9 +12,6 @@ from transition_compass_model.model.common.interface_class import Interface
 
 def energy(lever_setting, years_setting, country_list, interface=Interface()):
     # TODO: open work items for the energy module (details next to the relevant code):
-    #   - Hydro capacity factors are scaled by hardcoded 1.3 (dam) / 1.4 (run-of-river)
-    #     factors to match historical and forecasted production, although the real
-    #     ratio changes meaningfully over time. See energy/interfaces.py.
     #   - Frontend (speed-to-zero energy.json): show a warning when electricity
     #     net-import exceeds 5 TWh/year.
     #   - Frontend: harmonise graph colours across sectors.
@@ -127,7 +124,7 @@ def energy(lever_setting, years_setting, country_list, interface=Interface()):
 
 def local_energy_run():
     # Function to run module as stand alone without other modules/converter or TPE
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../config/lever_position.json"))
     lever_setting = json.load(f)[0]
