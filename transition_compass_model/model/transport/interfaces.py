@@ -539,12 +539,24 @@ def prepare_TPE_output(
         factor=1e-3,
     )
 
-    dm_keep_tech = DM_passenger_out["tech"].filter(
+    dm_keep_LDV_tech = DM_passenger_out["tech"].filter(
         {"Variables": ["tra_passenger_vehicle-fleet"], "Categories1": ["LDV"]}
     )
     # Same conversion as the mode-level fleet above, so the per-technology series is
     # on the same scale as its sibling rather than raw vehicle counts.
-    dm_keep_tech.change_unit(
+    dm_keep_LDV_tech.change_unit(
+        "tra_passenger_vehicle-fleet",
+        old_unit="number",
+        new_unit="millions",
+        factor=1e-6,
+    )
+
+    # all technologies without vehicle distinction (grouping 2W, LDV, bus, metrotram, rail, HDV, IWW, marine, aviation)
+    dm_all_vehicles_tech = DM_passenger_out["tech"].filter(
+        {"Variables": ["tra_passenger_vehicle-fleet"]}
+    )
+    dm_all_vehicles_tech.group_all("Categories1", inplace=True)
+    dm_all_vehicles_tech.change_unit(
         "tra_passenger_vehicle-fleet",
         old_unit="number",
         new_unit="millions",
@@ -644,7 +656,8 @@ def prepare_TPE_output(
 
     # Merge datamatrices for new-app
     dm_tpe = dm_keep_mode.flattest()
-    dm_tpe.append(dm_keep_tech.flattest(), dim="Variables")
+    dm_tpe.append(dm_keep_LDV_tech.flattest(), dim="Variables")
+    dm_tpe.append(dm_all_vehicles_tech.flattest(), dim="Variables")
     dm_tpe.append(dm_keep_aviation_seats.flattest(), dim="Variables")
     dm_tpe.append(dm_keep_fuel.flattest(), dim="Variables")
     dm_tpe.append(dm_keep_energy.flattest(), dim="Variables")
