@@ -64,6 +64,8 @@ def update_fxa(obj):
         years = obj.col_labels.get("Years")
         if years is None or not all(isinstance(y, (int, np.integer)) for y in years):
             return obj  # e.g. Years = ["All"]
+        if len(years) == 1:
+            return obj  # one-year snapshot (e.g. industry cost-matprod), not a series
         return fill_years_to_baseyear(obj, years_ots[-1], old_baseyear=OLD_BASEYEAR)
     if isinstance(obj, dict):
         return {k: update_fxa(v) for k, v in obj.items()}
@@ -78,8 +80,10 @@ def update_module(DM):
         else:  # grouped lever: {name: dm} and {name: {level: dm}}
             for name in ots:
                 ots[name], fts[name] = update_lever(ots[name], fts[name])
-    if "fxa" in DM:
-        DM["fxa"] = update_fxa(DM["fxa"])
+    # calibration holds ots + fts years on one axis: fill the missing ones like fxa
+    for key in ["fxa", "calibration"]:
+        if key in DM:
+            DM[key] = update_fxa(DM[key])
     return DM
 
 
