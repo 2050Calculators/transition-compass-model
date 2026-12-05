@@ -185,44 +185,7 @@ def fill_missing_years_capacity_hydro(dm_capacity_hydro_ots, years_map, years_ot
     return dm_capacity_hydro_ots
 
 
-def adjust_based_on_nexuse(dm, dm_nexuse, years_ots):
-    dm.sort("Categories1")
-    dm_nexuse.sort("Categories1")
-    # Filter from Nexus-e the technologies in dm
-    dm_filter = dm_nexuse.filter(
-        {
-            "Country": ["Switzerland"],
-            "Years": years_ots,
-            "Variables": ["pow_capacity-Pmax"],
-            "Categories1": dm.col_labels["Categories1"],
-        }
-    )
-
-    # Join Nexus-e and dm (for Switzerland)
-    dm.rename_col("pow_capacity-Pmax", "pow_capacity-Pmax-old", dim="Variables")
-    dm_tmp = dm.filter({"Country": ["Switzerland"]})
-    dm_filter.append(dm_tmp, dim="Variables")
-
-    # Determine the ratio between Nexus-e data (Pmax) and our extracted data (Pmax-old)
-    dm_filter.operation(
-        "pow_capacity-Pmax", "/", "pow_capacity-Pmax-old", out_col="factor", unit="%"
-    )
-    dm_filter.array[dm_filter.array == 0] = np.nan
-    idx = dm_filter.idx
-    # Compute the average adjustment throughout the years
-    avg_factor = np.nanmean(
-        dm_filter.array[:, :, idx["factor"], :], axis=1, keepdims=True
-    )
-    # Multiply Pmax (old) by the avg adjustment to match Nexus-e
-    idx = dm.idx
-    dm.array[:, :, idx["pow_capacity-Pmax-old"], :] = (
-        dm.array[:, :, idx["pow_capacity-Pmax-old"], :] * avg_factor
-    )
-    dm.rename_col("pow_capacity-Pmax-old", "pow_capacity-Pmax", dim="Variables")
-    return dm
-
-
-def run(dm_capacity, years_ots):
+def run(years_ots):
     # Hydro-power
     # Source:  https://www.bfe.admin.ch/bfe/fr/home/approvisionnement/energies-renouvelables/force-hydraulique.html#kw-96906
     # 1991 - Statistik der Wasserkraftanlagen der Schweiz. Stand 1.1.1991
@@ -266,10 +229,6 @@ def run(dm_capacity, years_ots):
     }
     dm_capacity_hydro_ots = fill_missing_years_capacity_hydro(
         dm_capacity_hydro_ots, years_map, years_ots
-    )
-
-    dm_capacity_hydro_ots = adjust_based_on_nexuse(
-        dm_capacity_hydro_ots, dm_capacity, years_ots
     )
 
     return dm_capacity_hydro_ots
