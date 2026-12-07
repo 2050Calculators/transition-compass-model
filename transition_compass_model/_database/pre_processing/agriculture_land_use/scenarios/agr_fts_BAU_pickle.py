@@ -9,7 +9,6 @@ from transition_compass_model.model.common.auxiliary_functions import (
     linear_fit_ratio,
     linear_fitting,
     mean_fts_level,
-    my_pickle_dump,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
@@ -162,7 +161,6 @@ def run(
     ##### SAVE FILE #########
     this_dir = os.path.dirname(os.path.abspath(__file__))
     pickle_file = os.path.join(this_dir, "../../../data/datamatrix/agriculture.pickle")
-    my_pickle_dump(DM_new=DM_agriculture, local_pickle_file=pickle_file)
 
     return DM_agriculture
 

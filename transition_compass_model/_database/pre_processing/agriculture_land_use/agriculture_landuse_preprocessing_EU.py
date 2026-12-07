@@ -3,15 +3,19 @@ import pickle
 import re
 
 import faostat
+import get_data_functions.get_losses as get_data
 import numpy as np
 
 # from _database.pre_processing.api_routines_CH import get_data_api_CH
 import pandas as pd
 from scenarios.agr_fts_BAU_pickle import run as run_BAU_fts
 
+from transition_compass_model._database.pre_processing.params import (
+    years_fts,
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     add_dummy_country_to_DM,
-    create_years_list,
     filter_DM,
     linear_fitting,
     linear_fitting_ots_db,
@@ -105,7 +109,7 @@ def remove_molasses_from_sweeteners(df_fbs, df_scl):
 def fbs_losses_kt(file_losses):
     """FBS Losses of the raw crops [kt] (Area, Year, Item, Losses), from the
     losses file of climate_smart_crop_processing (FBSH + FBS)."""
-    df = pd.read_csv(file_losses)
+    df = get_data.get_losses(file_losses, list_countries)
     df = df[df["Element"] == "Losses"].copy()
     df["Item"] = df["Item"].replace({"Rice (Milled Equivalent)": "Rice and products"})
     return (
@@ -216,8 +220,8 @@ def diet_processing(list_countries, file):
             "Sugar Crops + (Total)",
             "Vegetables + (Total)",
             "Demersal Fish",
-            "Freshwater Fish",
-            "Aquatic Animals, Others",
+            "Freshwater and Diadromous Fish",
+            "Aquatic Animals, Other",
             "Pelagic Fish",
             "Beer",
             "Beverages, Alcoholic",
@@ -235,7 +239,7 @@ def diet_processing(list_countries, file):
             "Pigmeat",
             "Poultry Meat",
             "Mutton & Goat Meat",
-            "Fish, Seafood + (Total)",
+            "Aquatic Animals + (Total)",
             "Coffee and products",
             "Grand Total + (Total)",
         ]
@@ -257,6 +261,8 @@ def diet_processing(list_countries, file):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -290,8 +296,8 @@ def diet_processing(list_countries, file):
         "Fruits - Excluding Wine",
         "Vegetables",
         "Demersal Fish",
-        "Freshwater Fish",
-        "Aquatic Animals, Others",
+        "Freshwater and Diadromous Fish",
+        "Aquatic Animals, Other",
         "Pelagic Fish",
         "Sugar (Raw Equivalent)",
         "Sweeteners, Other",
@@ -752,8 +758,8 @@ def self_sufficiency_processing(years_ots, list_countries, file_dict):
             "Sugar Crops + (Total)",
             "Vegetables + (Total)",
             "Demersal Fish",
-            "Freshwater Fish",
-            "Aquatic Animals, Others",
+            "Freshwater and Diadromous Fish",
+            "Aquatic Animals, Other",
             "Pelagic Fish",
             "Beer",
             "Beverages, Alcoholic",
@@ -771,7 +777,7 @@ def self_sufficiency_processing(years_ots, list_countries, file_dict):
             "Pigmeat",
             "Poultry Meat",
             "Mutton & Goat Meat",
-            "Fish, Seafood + (Total)",
+            "Aquatic Animals + (Total)",
             "Sugar & Sweeteners + (Total)",
             "Grapes and products (excl wine)",
         ]
@@ -792,6 +798,9 @@ def self_sufficiency_processing(years_ots, list_countries, file_dict):
             "2019",
             "2020",
             "2021",
+            "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -1088,10 +1097,11 @@ def self_sufficiency_processing(years_ots, list_countries, file_dict):
     # Raw crops: (Production - Losses) / (Food + Feed + Processing). The
     # domestic production of the crop workflow is net of losses; the losses
     # come after it (harvest = production x losses factor, lever
-    # climate-smart-crop_losses), so the harvest is FBS Production.
-    pivot_df = pivot_df.merge(
-        fbs_losses_kt(file_dict["losses"]), on=["Area", "Year", "Item"], how="left"
-    )
+    # climate-smart-crop_losses), so the harvest is FBS Production.*
+    pivot_df["Year"] = pivot_df["Year"].astype(int)
+    df_losses_fbs = fbs_losses_kt(file_dict["losses"])
+    df_losses_fbs["Year"] = df_losses_fbs["Year"].astype(int)
+    pivot_df = pivot_df.merge(df_losses_fbs, on=["Area", "Year", "Item"], how="left")
     pivot_df["Losses"] = pivot_df["Losses"].fillna(0.0)
     is_crop = pivot_df["Item"].isin(RAW_CROP_FBS_ITEMS)
     pivot_df.loc[is_crop, "SSR[%]"] = (
@@ -1715,6 +1725,8 @@ def climate_smart_crop_processing(list_countries, df_agri_land, file_dict):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -2062,11 +2074,9 @@ def climate_smart_crop_processing(list_countries, df_agri_land, file_dict):
         index=["Area", "Year"], columns="Item", values="Value"
     ).reset_index()
 
-    # Fil na with zeros
-    # pivot_df[:].fillna(0.0, inplace=True)
-
     # Merge inputs with agricultural land
     df_agri_land["Year"] = df_agri_land["Year"].astype(int)
+    pivot_df["Year"] = pivot_df["Year"].astype(int)
 
     df_input_land = pd.merge(pivot_df, df_agri_land, on=["Area", "Year"])
 
@@ -2199,109 +2209,7 @@ def climate_smart_crop_processing(list_countries, df_agri_land, file_dict):
     # LOSSES ---------------------------------------------------------------------------------------------------------------
     # ----------------------------------------------------------------------------------------------------------------------
 
-    # FOOD BALANCE SHEETS (FBS) - For everything  -------------------------------------------------
-    try:
-        df_losses = pd.read_csv(file_dict["losses"])
-    except OSError:
-        # List of elements
-        list_elements = ["Losses", "Production Quantity"]
-
-        list_items = [
-            "Cereals - Excluding Beer + (Total)",
-            "Fruits - Excluding Wine + (Total)",
-            "Oilcrops + (Total)",
-            "Pulses + (Total)",
-            "Rice (Milled Equivalent)",
-            "Starchy Roots + (Total)",
-            "Sugar Crops + (Total)",
-            "Vegetables + (Total)",
-        ]
-
-        # 1990 - 2013
-        code = "FBSH"
-        my_countries = [faostat.get_par(code, "area")[c] for c in list_countries]
-        my_elements = [faostat.get_par(code, "elements")[e] for e in list_elements]
-        my_items = [faostat.get_par(code, "item")[i] for i in list_items]
-        list_years = [
-            "1990",
-            "1991",
-            "1992",
-            "1993",
-            "1994",
-            "1995",
-            "1996",
-            "1997",
-            "1998",
-            "1999",
-            "2000",
-            "2001",
-            "2002",
-            "2003",
-            "2004",
-            "2005",
-            "2006",
-            "2007",
-            "2008",
-            "2009",
-        ]
-        my_years = [faostat.get_par(code, "year")[y] for y in list_years]
-
-        my_pars = {
-            "area": my_countries,
-            "element": my_elements,
-            "item": my_items,
-            "year": my_years,
-        }
-        df_losses_1990_2013 = faostat.get_data_df(code, pars=my_pars, strval=False)
-
-        # 2010 - 2022
-        # Different list because different in item nomination such as rice
-        list_items = [
-            "Cereals - Excluding Beer + (Total)",
-            "Fruits - Excluding Wine + (Total)",
-            "Oilcrops + (Total)",
-            "Pulses + (Total)",
-            "Rice and products",
-            "Starchy Roots + (Total)",
-            "Sugar Crops + (Total)",
-            "Vegetables + (Total)",
-        ]
-        code = "FBS"
-        my_countries = [faostat.get_par(code, "area")[c] for c in list_countries]
-        my_elements = [faostat.get_par(code, "elements")[e] for e in list_elements]
-        my_items = [faostat.get_par(code, "item")[i] for i in list_items]
-        list_years = [
-            "2010",
-            "2011",
-            "2012",
-            "2013",
-            "2014",
-            "2015",
-            "2016",
-            "2017",
-            "2018",
-            "2019",
-            "2020",
-            "2021",
-        ]
-        my_years = [faostat.get_par(code, "year")[y] for y in list_years]
-
-        my_pars = {
-            "area": my_countries,
-            "element": my_elements,
-            "item": my_items,
-            "year": my_years,
-        }
-        df_losses_2010_2021 = faostat.get_data_df(code, pars=my_pars, strval=False)
-
-        # Renanming rice to have same name with other df
-        df_losses_1990_2013["Item"] = df_losses_1990_2013["Item"].replace(
-            "Rice (Milled Equivalent)", "Rice and products"
-        )
-
-        # Concatenating
-        df_losses = pd.concat([df_losses_1990_2013, df_losses_2010_2021])
-        df_losses.to_csv(file_dict["losses"], index=False)
+    df_losses = get_data.get_losses(file_dict["losses"], list_countries)
 
     # Compute losses ([%] of production) -----------------------------------------------------------------------------------
     # Losses [%] = 1 / (1 - Losses [1000t] / Production [1000t]) (pre processing for multiplicating the workflow)
@@ -2449,6 +2357,7 @@ def climate_smart_crop_processing(list_countries, df_agri_land, file_dict):
             "2021",
             "2022",
             "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -2514,6 +2423,8 @@ def climate_smart_crop_processing(list_countries, df_agri_land, file_dict):
     ][["Area", "Year", "Value"]].rename(columns={"Value": "production_kt"})
     df_seed = df_prod.merge(df_area, on=["Area", "Year"])
     df_seed["seed_yield"] = 1e6 * df_seed["production_kt"] / df_seed["area_ha"]
+
+    merged_df["Year"] = merged_df["Year"].astype(int)
     merged_df = merged_df.merge(
         df_seed[["Area", "Year", "seed_yield"]], on=["Area", "Year"], how="left"
     )
@@ -2900,6 +2811,8 @@ def climate_smart_livestock_processing(
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -3129,6 +3042,8 @@ def climate_smart_livestock_processing(
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -3244,6 +3159,7 @@ def climate_smart_livestock_processing(
     df_liv_pop["Item"] = df_liv_pop["Item"].replace(terms)
 
     df_liv_pop["Year"] = df_liv_pop["Year"].astype(int)
+    pivot_df["Year"] = pivot_df["Year"].astype(int)
     # Merge with stock from df_liv_pop
     pivot_df = pd.merge(
         pivot_df,
@@ -3651,6 +3567,7 @@ def climate_smart_livestock_processing(
             "2021",
             "2022",
             "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -3822,6 +3739,7 @@ def climate_smart_livestock_processing(
             "2021",
             "2022",
             "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -4011,6 +3929,8 @@ def climate_smart_livestock_processing(
 
     # Apply the replacement
     df_liv_pop["Item"] = df_liv_pop["Item"].replace(terms)
+    # clean data
+    df_slau["Year"] = df_slau["Year"].astype(int)
 
     # Merge with stock from df_liv_pop
     df_slau = pd.merge(
@@ -5353,6 +5273,8 @@ def land_management_processing(csf_managed):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -5390,6 +5312,7 @@ def land_management_processing(csf_managed):
     # done in previous steps, result is df_land_use
 
     df_land_use["timescale"] = df_land_use["timescale"].astype(int)
+    reshaped_df["Year"] = reshaped_df["Year"].astype(int)
     # Merged based on timescale
     df_land_gap = pd.merge(
         reshaped_df, df_land_use, left_on="Year", right_on="timescale"
@@ -5970,8 +5893,8 @@ def lifestyle_calibration(list_countries):
             "Sugar Crops + (Total)",
             "Vegetables + (Total)",
             "Demersal Fish",
-            "Freshwater Fish",
-            "Aquatic Animals, Others",
+            "Freshwater and Diadromous Fish",
+            "Aquatic Animals, Other",
             "Pelagic Fish",
             "Beer",
             "Beverages, Alcoholic",
@@ -5989,7 +5912,7 @@ def lifestyle_calibration(list_countries):
             "Pigmeat",
             "Poultry Meat",
             "Mutton & Goat Meat",
-            "Fish, Seafood + (Total)",
+            "Aquatic Animals + (Total)",
             "Coffee and products",
         ]
         code = "FBS"
@@ -6010,6 +5933,8 @@ def lifestyle_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -6169,6 +6094,8 @@ def livestock_crop_calibration(df_energy_demand_cal, list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -6420,6 +6347,8 @@ def livestock_crop_calibration(df_energy_demand_cal, list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -6615,6 +6544,8 @@ def manure_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -6811,6 +6742,8 @@ def energy_ghg_calibration(list_countries, df_CO2_cal, df_liming_urea):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -6909,6 +6842,8 @@ def energy_ghg_calibration(list_countries, df_CO2_cal, df_liming_urea):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7052,6 +6987,8 @@ def nitrogen_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7188,7 +7125,7 @@ def feed_calibration(list_countries):
             "Starchy Roots + (Total)",
             "Sugar Crops + (Total)",
             "Vegetables + (Total)",
-            "Fish, Seafood + (Total)",
+            "Aquatic Animals + (Total)",
             "Animal Products + (Total)",
             "Vegetable Oils + (Total)",
             "Sugar & Sweeteners + (Total)",
@@ -7211,6 +7148,8 @@ def feed_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7331,6 +7270,9 @@ def feed_calibration(list_countries):
             "2019",
             "2020",
             "2021",
+            "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7512,6 +7454,8 @@ def land_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7618,7 +7562,7 @@ def cropland_calibration(list_countries):
             "Cereals, primary + (Total)",
             "Fibre Crops, Fibre Equivalent + (Total)",
             "Fruit Primary + (Total)",
-            "Citrus Fruit + (Total)",
+            "Citrus Fruit, Total + (Total)",
             "Oilcrops, Oil Equivalent + (Total)",
             "Pulses, Total + (Total)",
             "Rice",
@@ -7667,6 +7611,7 @@ def cropland_calibration(list_countries):
             "2021",
             "2022",
             "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7873,6 +7818,8 @@ def wood_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -7926,6 +7873,8 @@ def wood_calibration(list_countries):
             "2020",
             "2021",
             "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 
@@ -8381,6 +8330,10 @@ def database_from_csv_to_datamatrix(
         DM_agriculture_old = pickle.load(handle)
 
     for key in DM_agriculture_old["fxa"].keys():
+        if 2024 not in DM_agriculture_old["fxa"][key].col_labels["Years"]:
+            DM_agriculture_old["fxa"][key].add(
+                np.nan, dim="Years", col_label=[2024], dummy=True
+            )
         if "cal_" in key:
             DM_agriculture_old["fxa"][key].filter({"Years": years_ots})
         else:
@@ -8401,6 +8354,7 @@ def database_from_csv_to_datamatrix(
     df_ots, df_fts = database_to_df(df_csl_fxa, lever, level="all")
     df_ots = df_ots.drop(columns=[lever])  # Drop column with lever name
     dm = DataMatrix.create_from_df(df_ots, num_cat=1)
+    dm.sort("Years")
     # Replace for Switzerland
     DM_agriculture_old["fxa"]["liv_manure_n-stock"][
         "Switzerland", :, "fxa_liv_manure_n-stock", :
@@ -9104,8 +9058,7 @@ def database_from_csv_to_datamatrix(
 
 
 # CalculationTree RUNNING LEVERS PRE-PROCESSING -----------------------------------------------------------------------------------------------
-years_ots = create_years_list(1990, 2023, 1)  # make list with years from 1990 to 2015
-years_fts = create_years_list(2025, 2050, 5)
+
 years_all = years_ots + years_fts
 
 if not os.path.exists("data/faostat"):
