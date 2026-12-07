@@ -426,7 +426,10 @@ def create_future_country_production_trend(
     # capacity, see energyscope_pyomo) rather than a smooth ramp. Not restricted to
     # declining capacity: a category whose 2050 value grows to exactly hit its calibrated
     # ceiling should use the real ceiling curve too, not a straight line.
-    decommissioned_mask = np.isclose(cap_max, cap_final)
+    # A tech at 0 in the base year and in 2050 stays at 0 (no bump from the Pmax curve).
+    decommissioned_mask = np.isclose(cap_max, cap_final) & ~(
+        (cap_latest_ots == 0) & (cap_final == 0)
+    )
     idx_fts = [idx[yr] for yr in years_fts]
     idx_fts = np.array(idx_fts)
     dm_cap.array[0, idx_fts[:, None], idx["pow_capacity"], decommissioned_mask] = (
@@ -534,6 +537,13 @@ def create_future_country_production_trend(
     return dm_prod_hist, dm_losses, dm_net_import
 
 
+# Techs whose new capacity is split to cantons by the per-year Pmax share instead of
+# the base-year existing-capacity share. Nuclear: decline follows the canton's own
+# reactors. WindOn: canton fts Pmax = BFE cantonal wind potential share
+# (apply_potential_share in power pre-processing), so new wind goes where the wind is.
+PMAX_SHARE_CATEGORIES = ["Nuclear", "WindOn"]
+
+
 def compute_cantonal_capacity(
     dm_prod_cap_cntr,
     dm_cal_capacity,
@@ -544,9 +554,9 @@ def compute_cantonal_capacity(
 ):
     """Disaggregate the national *new* capacity added between the base year
     (years_ots[-1]) and years_fts[-1] to a canton, weighted by the canton's
-    time-varying share of national pow_capacity-Pmax potential (added on top
-    of the canton's own real base-year baseline, not a flat share of the whole
-    trajectory). Not snapped to ref_size or capped at the canton's Pmax, so the
+    real base-year share of national pow_existing-capacity, held fixed (added
+    on top of the canton's own real base-year baseline). Techs in
+    PMAX_SHARE_CATEGORIES (nuclear, wind) use the per-year Pmax share instead. Not snapped to ref_size or capped at the canton's Pmax, so the
     cantons keep summing to the national capacity.
 
     Nuclear is handled separately: a canton's own decommissioning already
@@ -597,14 +607,23 @@ def compute_cantonal_capacity(
     dm_cal_ots = dm_cal.filter({"Years": years_ots})
     hist_canton = dm_cal_ots[country_dem, :, "pow_existing-capacity", :]
 
-    pmax_national = dm_cal_fts[country_prod, :, "pow_capacity-Pmax", :]
     pmax_canton = dm_cal_fts[country_dem, :, "pow_capacity-Pmax", :]
-    canton_share = np.where(pmax_national > 0, pmax_canton / pmax_national, 0)
 
-    # Anchor on the last real (ots) year: canton fts existing-capacity in the pickle is
-    # only the national value split by Nexus-e's future Pmax shares, not real data.
+    # Anchor on the last real (ots) year and hold the canton's real base-year share:
+    # Nexus-e canton splits follow grid substations, not where plants stand.
     baseyear = years_ots[-1]
     baseline = dm_cal[country_dem, baseyear, "pow_existing-capacity", :]
+    national_base = dm_cal[country_prod, baseyear, "pow_existing-capacity", :]
+    canton_share = np.where(national_base > 0, baseline / national_base, 0)
+    canton_share = np.repeat(canton_share[np.newaxis, :], len(years_fts), axis=0)
+    for tech in PMAX_SHARE_CATEGORIES:
+        if tech not in categories:
+            continue
+        j = categories.index(tech)
+        pmax_national = dm_cal_fts[country_prod, :, "pow_capacity-Pmax", j]
+        canton_share[:, j] = np.where(
+            pmax_national > 0, pmax_canton[:, j] / pmax_national, 0
+        )
     cap_national = dm_cap_nat_fts[country_prod, :, "pow_capacity", :]
     cap_national_start = dm_cap_nat[country_prod, baseyear, "pow_capacity", :]
 
@@ -689,14 +708,18 @@ def balance_demand_prod_with_net_import(
     return dm_prod_cap_cntr
 
 
-def get_power_capacity_lever(DM_fts, lever_name, lever_setting):
+def get_power_capacity_lever(DM_fts, lever_name, lever_setting, country="Switzerland"):
     # Read the chosen level's f_max ceiling (MW) for a power capacity lever, built in
-    # power_preprocessing_CH.py. Returns (years, values_mw): a single-year array for
-    # wind/PV, a full years_fts step curve for nuclear.
+    # power_fts_capacity_levers_CH.py. Returns (years, values_mw): a single-year array for
+    # wind/PV, a full years_fts step curve for nuclear. Canton rows hold a
+    # national-equivalent capacity from the canton's own target; levers without a row
+    # for that country (e.g. nuclear) use the Switzerland row.
     level = lever_setting["lever_" + lever_name]
     dm_level = DM_fts[lever_name][level]
+    if country not in dm_level.col_labels["Country"]:
+        country = "Switzerland"
     years = dm_level.col_labels["Years"]
-    values_mw = dm_level.array.reshape(len(years))
+    values_mw = dm_level[country, :, :, :].reshape(len(years))
     return years, values_mw
 
 
@@ -806,7 +829,9 @@ def resolve_country_scope(
     return country_prod, country_dem, share_of_national_demand
 
 
-def apply_power_capacity_levers(m, DM_lever_fts, lever_setting, nuclear_curve_mw):
+def apply_power_capacity_levers(
+    m, DM_lever_fts, lever_setting, nuclear_curve_mw, country
+):
     # Power capacity levers. Both f_max and the ref_size grid come from ses_pyomo.py's
     # number_of_units constraint ([Eq. 1.7]): F_Mult must be an exact integer multiple of
     # the technology's ref_size for every non-infrastructure technology, so any bound we set
@@ -837,7 +862,9 @@ def apply_power_capacity_levers(m, DM_lever_fts, lever_setting, nuclear_curve_mw
     # rounded to the nearest ref_size multiple (3 MW wind, 3 kW PV, so negligible) to stay
     # on the number_of_units grid.
     for tech, lever_name in [("WIND", "onshore-wind-capacity"), ("PV", "pv-capacity")]:
-        _, curve_mw = get_power_capacity_lever(DM_lever_fts, lever_name, lever_setting)
+        _, curve_mw = get_power_capacity_lever(
+            DM_lever_fts, lever_name, lever_setting, country
+        )
         frozen_gw = snap_to_ref_size(tech, curve_mw[-1] / 1000, "round")
         m.f_min[tech] = frozen_gw
         m.f_max[tech] = frozen_gw
@@ -1017,6 +1044,28 @@ def append_cantonal_capacity(
         years_fts,
         ref_size_by_category,
     )
+    # Canton production = canton capacity x national capacity factor (per tech and year),
+    # computed before Dam/RoR are grouped so each keeps its own factor.
+    categories = dm_cantonal_new_capacity.col_labels["Categories1"]
+    dm_nat = dm_prod_cap_cntr.filter(
+        {
+            "Variables": ["pow_production", "pow_capacity"],
+            "Years": dm_cantonal_new_capacity.col_labels["Years"],
+            "Categories1": categories,
+        }
+    )
+    dm_nat.sort("Categories1")
+    prod_nat = dm_nat[:, :, "pow_production", :]
+    cap_nat = dm_nat[:, :, "pow_capacity", :]
+    cap_factor = np.divide(
+        prod_nat, cap_nat, out=np.zeros_like(prod_nat), where=cap_nat > 0
+    )
+    dm_cantonal_new_capacity.add(
+        dm_cantonal_new_capacity[:, :, "pow_capacity-cantonal", :] * cap_factor,
+        dim="Variables",
+        col_label="pow_production-cantonal",
+        unit=dm_nat.units["pow_production"],
+    )
     missing_years = list(
         set(results_run.col_labels["Years"]) - set(years_ots) - set(years_fts)
     )
@@ -1117,7 +1166,9 @@ def energyscope_pyomo(
     #   - Waste (KVA) drops from 0.97 TWh (2025) to 0 TWh (2050). Intentional phase-out?
     # Avail is in GWh
 
-    apply_power_capacity_levers(m, DM_lever_fts, lever_setting, nuclear_curve_mw)
+    apply_power_capacity_levers(
+        m, DM_lever_fts, lever_setting, nuclear_curve_mw, country_dem
+    )
 
     set_constraints(m, objective="cost")
     nuclear_cf_hist = nuclear_historical_capacity_factor(

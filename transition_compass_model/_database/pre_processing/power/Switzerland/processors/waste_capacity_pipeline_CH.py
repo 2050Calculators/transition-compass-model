@@ -1,9 +1,6 @@
 import numpy as np
 import pandas as pd
 
-from transition_compass_model._database.pre_processing.power.Switzerland.processors.hydro_capacity_pipeline_CH import (
-    adjust_based_on_nexuse,
-)
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
 
@@ -49,14 +46,10 @@ def extract_waste_capacity_ots(local_filename, years_ots):
     return dm
 
 
-def run(dm_capacity, years_ots):
+def run(years_ots):
     # https://de.wikipedia.org/wiki/Liste_von_Kehrichtverbrennungsanlagen_in_der_Schweiz
     local_filename = "data/waste_power.xlsx"
     # This has both the capacity in MW and the tonnes of waste incinerated every day (capacity)
     dm_capacity_waste_ots = extract_waste_capacity_ots(local_filename, years_ots)
-
-    dm_capacity_waste_ots = adjust_based_on_nexuse(
-        dm=dm_capacity_waste_ots, dm_nexuse=dm_capacity, years_ots=years_ots
-    )
 
     return dm_capacity_waste_ots
