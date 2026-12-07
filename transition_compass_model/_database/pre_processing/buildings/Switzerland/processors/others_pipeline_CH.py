@@ -2,7 +2,6 @@ import numpy as np
 
 from transition_compass_model.model.common.auxiliary_functions import (
     cdm_to_dm,
-    create_years_list,
 )
 from transition_compass_model.model.common.constant_data_matrix_class import (
     ConstantDataMatrix,
@@ -219,21 +218,22 @@ def run(country_list, years_ots, years_fts):
         "Country": country_list,
         "Years": years_ots + years_fts,
         "Variables": ["bld_CO2-factor"],
-        "Categories1": ["electricity", "heating_district"],
+        "Categories1": ["heating_district"],
     }
     dm_co2_factor = DataMatrix(col_labels=col_dict, units={"bld_CO2-factor": "kt/TWh"})
 
-    arr_co2_factor = np.zeros((len(col_dict["Country"]), len(col_dict["Years"]), 1, 2))
+    # Electricity CO2 is counted in the energy module, so only district heating here.
+    # 73.55 up to 2019, 66 in 2023 (held flat to the base year), 20.7 in 2050.
+    # Years in between are filled linearly.
+    base_year = years_ots[-1]
+    arr_co2_factor = np.full(
+        (len(col_dict["Country"]), len(col_dict["Years"]), 1, 1), np.nan
+    )
     idx = dm_co2_factor.idx
-    arr_co2_factor[:, idx[1990] : idx[2023] + 1, :, idx["electricity"]] = 168.64
-    arr_co2_factor[:, idx[2025] : idx[2050], :, idx["electricity"]] = np.nan
-    arr_co2_factor[:, idx[2050], :, idx["electricity"]] = 0
-
-    arr_co2_factor[:, : idx[2019] + 1, :, idx["heating_district"]] = 73.55
-    arr_co2_factor[:, idx[2019] : idx[2023], :, idx["heating_district"]] = np.nan
-    arr_co2_factor[:, idx[2023], :, idx["heating_district"]] = 66
-    arr_co2_factor[:, idx[2025] : idx[2050], :, idx["heating_district"]] = np.nan
-    arr_co2_factor[:, idx[2050], :, idx["heating_district"]] = 20.7
+    i_dh = idx["heating_district"]
+    arr_co2_factor[:, : idx[2019] + 1, :, i_dh] = 73.55
+    arr_co2_factor[:, idx[2023] : idx[base_year] + 1, :, i_dh] = 66
+    arr_co2_factor[:, idx[2050], :, i_dh] = 20.7
     dm_co2_factor.array = arr_co2_factor
     dm_co2_factor.fill_nans(dim_to_interp="Years")
 
@@ -250,9 +250,12 @@ def run(country_list, years_ots, years_fts):
 
 
 if __name__ == "__main__":
+    from transition_compass_model._database.pre_processing.params import (
+        years_fts,
+        years_ots,
+    )
+
     print("Running U-value and Surface to floor area factor")
     country_list = ["Switzerland", "Vaud"]
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
     DM_other = run(country_list, years_ots, years_fts)
     print("Done")

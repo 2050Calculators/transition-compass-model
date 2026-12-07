@@ -4,13 +4,16 @@ import transition_compass_model._database.pre_processing.buildings.Switzerland.g
 from transition_compass_model._database.pre_processing.buildings.Switzerland.get_data_functions.construction_period_param import (
     load_construction_period_param,
 )
-from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
-)
 
 
 def run(
-    dm_stock_tot, dm_stock_cat, dm_new_cat, dm_waste_cat, years_ots, dm_new_raw=None
+    dm_stock_tot,
+    dm_stock_cat,
+    dm_new_cat,
+    dm_waste_cat,
+    years_ots,
+    dm_new_raw=None,
+    rebuild=False,
 ):
     # SECTION Floor area Renovated ots
     # Number of buildings
@@ -21,7 +24,9 @@ def run(
     file = os.path.join(
         this_dir, "../data/bld_nb-buildings_2010_2025_swiss_stat.pickle"
     )
-    dm_bld = renov.extract_number_of_buildings_v2(file, agency, dataflow)
+    dm_bld = renov.extract_number_of_buildings_v2(
+        file, agency, dataflow, rebuild=rebuild
+    )
 
     # https://www.leprogrammebatiments.ch/fr/meta/publications-et-photos/rapports-et-statistiques/
     # Programme Bâtiments
@@ -31,12 +36,14 @@ def run(
     dm_renovation = renov.compute_renovation_rate(dm_renovation, years_ots)
 
     # SECTION Renovation by envelope cat ots
+    # Last period runs from 2011 to the base year (last ots year)
+    p_last = (2011, years_ots[-1])
 
     # We assume that the building undergoing renovation are 80% in category F,G and 20% in category E.
     ren_map_out = {
         (1990, 2000): {"F": -0.8, "E": -0.2, "D": 0, "C": 0, "B": 0},
         (2001, 2010): {"F": -0.8, "E": -0.2, "D": 0, "C": 0, "B": 0},
-        (2011, 2023): {"F": -0.8, "E": -0.2, "D": 0, "C": 0, "B": 0},
+        p_last: {"F": -0.8, "E": -0.2, "D": 0, "C": 0, "B": 0},
     }
     # According to the Programme Batiments the assenissment is
     # Amélioration de +1 classes CECB 57%
@@ -47,21 +54,21 @@ def run(
     ren_2_class = 0.15
     ren_3_class = 0.15
     ren_4_class = 0.13
-    # By assigning the rates above to the two categories we obtain the 2011, 2023 split
+    # By assigning the rates above to the two categories we obtain the 2011 to base-year split
     # This split is not valid before 2011 because there were no A,B categories yet. At the same time, there was no Programme Bâtiments.
     # I do an educated guess and obtain the following
     ren_map_in = {
         (1990, 2000): {"F": 0, "E": 0.85, "D": 0.15, "C": 0, "B": 0},
         (2001, 2010): {"F": 0, "E": 0.69, "D": 0.16, "C": 0.15, "B": 0},
-        (2011, 2023): {},
+        p_last: {},
     }  # 46, 24, 15,14
 
-    ren_map_in[(2011, 2023)]["E"] = round(0.8 * ren_1_class, 2)
-    ren_map_in[(2011, 2023)]["D"] = round(0.8 * ren_2_class + 0.2 * ren_1_class, 2)
-    ren_map_in[(2011, 2023)]["C"] = round(0.8 * ren_3_class + 0.2 * ren_2_class, 2)
+    ren_map_in[p_last]["E"] = round(0.8 * ren_1_class, 2)
+    ren_map_in[p_last]["D"] = round(0.8 * ren_2_class + 0.2 * ren_1_class, 2)
+    ren_map_in[p_last]["C"] = round(0.8 * ren_3_class + 0.2 * ren_2_class, 2)
     # category B also contains category A so buildings renovated 3 times from E go to B
     # and buildings renovated 4 times from E also go to B (but A in reality)
-    ren_map_in[(2011, 2023)]["B"] = round(
+    ren_map_in[p_last]["B"] = round(
         0.8 * ren_4_class + 0.2 * ren_3_class + 0.2 * ren_4_class, 2
     )
     # {"F": 0, "E": 0.46, "D": 0.23, "C": 0.15, "B": 0.16},
@@ -103,7 +110,9 @@ def run(
 if __name__ == "__main__":
     from floor_area_pipeline_CH import run as floor_area_run
 
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
 
     country_list = ["Switzerland", "Vaud"]
 

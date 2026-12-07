@@ -3,6 +3,7 @@ import numpy as np
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     dm_add_missing_variables,
+    linear_fitting,
     moving_average,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
@@ -581,21 +582,116 @@ def multiply_energy_consumption_by_emission_factor_fxa(
     return dm_tech
 
 
-def bld_energy_workflow(DM_energy, dm_clm, dm_floor_area, cdm_const):
+# Threshold outdoor temperatures [°C] of the degree-day sums: heating counts days with
+# T_out below T_THRESHOLD_HEATING, cooling days with T_out above T_THRESHOLD_COOLING.
+# 15 and 24 reproduce the HDD 18/15 and CDD 21/24 metrics used so far. They are meant
+# to become balance temperatures per building type and envelope class: any value or
+# array broadcastable to (Categories1, Categories2) of the buildings matrices works.
+T_THRESHOLD_HEATING = 15.0
+T_THRESHOLD_COOLING = 24.0
+
+
+def _degree_days_at(dm_dd, variable, T):
+    """Value of `variable` in the climate degree-day table at base temperature(s) T,
+    by linear interpolation along its Tb categories (Categories1, in °C).
+    T: array of thresholds; returns an array of shape (Country, Years, *T.shape)."""
+    tbs = np.array([float(tb) for tb in dm_dd.col_labels["Categories1"]])
+    T = np.asarray(T, dtype=float)
+    if T.min() < tbs[0] or T.max() > tbs[-1]:
+        raise ValueError(
+            f"Threshold temperature outside the degree-day table ({tbs[0]}–{tbs[-1]} °C)"
+        )
+    arr = dm_dd[:, :, variable, :]  # (Country, Years, Tb)
+    i = np.clip(np.searchsorted(tbs, T, side="right") - 1, 0, len(tbs) - 2)
+    w = (T - tbs[i]) / (tbs[i + 1] - tbs[i])
+    return arr[:, :, i] * (1 - w) + arr[:, :, i + 1] * w
+
+
+# Air-conditioning uptake is fitted on CDD 21/24 (indoor 21 °C, threshold 24 °C):
+# CDD 21/24 = CDD(24) + (24 - 21) x N_above(24). Kept fixed, independent of
+# T_THRESHOLD_COOLING, so the uptake curve stays the one it was calibrated on.
+T_AC_UPTAKE_THRESHOLD = 24.0
+T_AC_UPTAKE_INDOOR = 21.0
+
+
+def _non_decreasing(arr):
+    """Running maximum along the Years axis (axis 1)."""
+    return np.maximum.accumulate(arr, axis=1)
+
+
+def bld_AC_uptake(dm_dd, years_ots, years_fts):
+    """Share of floor area with air conditioning [%], from the climate degree-day
+    table: uptake = 0.815 x (1 - exp(-0.00225 CDD 21/24)).
+    Historical years: smoothed (5-year moving average applied 10 times, the 2 first
+    and 2 last years extrapolated linearly), then made non-decreasing.
+    Future years: uptake of the last future year, linear in between from the last
+    historical year, then made non-decreasing.
+    Returns a DataMatrix Country x Years x ["clm_AC-uptake"]."""
+    T = np.array(T_AC_UPTAKE_THRESHOLD)
+    arr_cdd = _degree_days_at(dm_dd, "clm_CDD", T) + _degree_days_at(
+        dm_dd, "clm_days-above", T
+    ) * (T_AC_UPTAKE_THRESHOLD - T_AC_UPTAKE_INDOOR)
+    arr_uptake = 0.815 * (1 - np.exp(-0.00225 * arr_cdd))
+    idx_yr = {yr: i for i, yr in enumerate(dm_dd.col_labels["Years"])}
+
+    def new_dm(years, arr):
+        dm = DataMatrix(
+            col_labels={
+                "Country": dm_dd.col_labels["Country"].copy(),
+                "Years": list(years),
+                "Variables": ["clm_AC-uptake"],
+            },
+            units={"clm_AC-uptake": "%"},
+        )
+        dm.array = arr[:, :, np.newaxis].astype(float)
+        return dm
+
+    # Historical years
+    arr_ots = arr_uptake[:, [idx_yr[yr] for yr in years_ots]]
+    window_size = 5
+    for _ in range(10):
+        data_smooth = moving_average(arr_ots, window_size, axis=1)
+        arr_ots[:, 2:-2] = data_smooth
+        arr_ots[:, 0] = data_smooth[:, 0]
+        arr_ots[:, 1] = data_smooth[:, 0]
+        arr_ots[:, -1] = data_smooth[:, -1]
+        arr_ots[:, -2] = data_smooth[:, -1]
+    arr_ots[:, [0, 1, -2, -1]] = np.nan
+    dm_uptake = new_dm(years_ots, arr_ots)
+    linear_fitting(dm_uptake, years_ots)
+    dm_uptake.array = _non_decreasing(dm_uptake.array)
+
+    # Future years: only the last year from the climate, the rest interpolated
+    arr_fts = np.full((arr_uptake.shape[0], len(years_fts)), np.nan)
+    arr_fts[:, -1] = arr_uptake[:, idx_yr[years_fts[-1]]]
+    dm_uptake.append(new_dm(years_fts, arr_fts), dim="Years")
+    dm_uptake.fill_nans("Years")
+    dm_uptake.array = _non_decreasing(dm_uptake.array)
+    return dm_uptake
+
+
+def bld_energy_workflow(DM_energy, dm_dd, dm_uptake, dm_floor_area, cdm_const):
+    # dm_dd: climate HDD, CDD and day counts by base temperature
+    # dm_uptake: air-conditioning uptake (bld_AC_uptake)
     # SECTION ENERGY
     # SECTION Adjusted HDD, CDD
     ####    Modify HDD and CDD   ####
     dm_Tint = DM_energy["heatcool-behaviour"].copy()
+    shape_type_class = dm_Tint.array.shape[3:]
 
-    # HDD = HDD_ref + N_15 x (Tint - 18)
-    arr = dm_clm[:, :, "clm_HDD", np.newaxis, np.newaxis] + dm_clm[
-        :, :, "clm_days-below-15", np.newaxis, np.newaxis
-    ] * (dm_Tint[:, :, "bld_Tint-heating", :, :] - 18)
+    # Heating: sum over days with T < T_thr of (Tint - T)
+    #   = HDD(T_thr) + N_below(T_thr) x (Tint - T_thr)
+    T_h = np.broadcast_to(T_THRESHOLD_HEATING, shape_type_class)
+    arr = _degree_days_at(dm_dd, "clm_HDD", T_h) + _degree_days_at(
+        dm_dd, "clm_days-below", T_h
+    ) * (dm_Tint[:, :, "bld_Tint-heating", :, :] - T_h)
     dm_Tint.add(arr, dim="Variables", col_label="bld_HDD-adj", dummy=True, unit="daysK")
-    # CDD = CDD_ref + N_24 x (21 - Tint)
-    arr = dm_clm[:, :, "clm_CDD", np.newaxis, np.newaxis] + dm_clm[
-        :, :, "clm_days-above-24", np.newaxis, np.newaxis
-    ] * (21 - dm_Tint[:, :, "bld_Tint-cooling", :, :])
+    # Cooling: sum over days with T > T_thr of (T - Tint)
+    #   = CDD(T_thr) + N_above(T_thr) x (T_thr - Tint)
+    T_c = np.broadcast_to(T_THRESHOLD_COOLING, shape_type_class)
+    arr = _degree_days_at(dm_dd, "clm_CDD", T_c) + _degree_days_at(
+        dm_dd, "clm_days-above", T_c
+    ) * (T_c - dm_Tint[:, :, "bld_Tint-cooling", :, :])
     dm_Tint.add(arr, dim="Variables", col_label="bld_CDD-adj", dummy=True, unit="daysK")
 
     # SECTION Heating energy demand
@@ -672,7 +768,7 @@ def bld_energy_workflow(DM_energy, dm_clm, dm_floor_area, cdm_const):
         dm_floor_area[:, :, "bld_power-per-K", :, :]
         * dm_Tint[:, :, "bld_CDD-adj", :, :]
         * 24
-        * dm_clm[:, :, "clm_AC-uptake", np.newaxis, np.newaxis]
+        * dm_uptake[:, :, "clm_AC-uptake", np.newaxis, np.newaxis]
     )
     dm_floor_area.add(arr_energy, dim="Variables", col_label="bld_cooling", unit="Wh")
     dm_floor_area.change_unit("bld_cooling", 1e-3, "Wh", "kWh")
@@ -723,16 +819,18 @@ def bld_energy_workflow(DM_energy, dm_clm, dm_floor_area, cdm_const):
     dm_emissions.change_unit("bld_CO2-emissions_heating", 1e-3, "kt", "Mt")
     dm_emissions.filter({"Variables": ["bld_CO2-emissions_heating"]}, inplace=True)
 
-    # Compute emissions electricity and heat-pump
+    # Electricity and heat-pump emissions: zero rows, CO2 is attributed to the
+    # energy module (same as hot water)
     dm_elec = dm_energy.filter(
         {
             "Categories3": ["electricity", "heat-pump"],
             "Variables": ["bld_energy-demand_heating"],
         }
     )
-    dm_emis_elec = DM_energy["electricity-emission"]
-    dm_elec = multiply_energy_consumption_by_emission_factor_fxa(dm_elec, dm_emis_elec)
-    dm_elec.array[:] = 0.0  # electricity CO2 is scope 1, attributed to energy module
+    arr = np.zeros_like(dm_elec[:, :, "bld_energy-demand_heating", :, :, :])
+    dm_elec.add(arr, dim="Variables", col_label="bld_CO2-emissions_heating", unit="kt")
+    dm_elec.change_unit("bld_CO2-emissions_heating", 1e-3, "kt", "Mt")
+    dm_elec.filter({"Variables": ["bld_CO2-emissions_heating"]}, inplace=True)
 
     # District heating CO2: kept here as a blended-factor proxy (consumption-side).
     # The correct home is district_heating_module.py, which has full fuel-by-fuel CO2

@@ -1,8 +1,11 @@
 import os
 import pickle
 
+from transition_compass_model._database.pre_processing.params import (
+    years_fts,
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     linear_fitting,
     my_pickle_dump,
     sort_pickle,
@@ -46,7 +49,7 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
         "paperpack",
         "eol-waste-management",
     ]:
-        _make_fts_flat(DM_industry, name, years_fts, based_on=[2023])
+        _make_fts_flat(DM_industry, name, years_fts, based_on=[years_ots[-1]])
 
     # Policy-scenario levers: copy FTS levels from CH (all 4 ambition levels)
     other_levers = [
@@ -76,7 +79,7 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
 
     amm_flat_levers = ["product-net-import", "material-net-import"]
     for name in amm_flat_levers:
-        _make_fts_flat(DM_ammonia, name, years_fts, based_on=[2023])
+        _make_fts_flat(DM_ammonia, name, years_fts, based_on=[years_ots[-1]])
 
     amm_other_levers = [
         "material-efficiency",
@@ -102,9 +105,6 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
-
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     for fname in ["industry_ots.pickle", "ammonia_ots.pickle"]:
         path = os.path.join(current_file_directory, f"../data/datamatrix/{fname}")

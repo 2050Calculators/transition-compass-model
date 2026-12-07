@@ -7,7 +7,6 @@ from transition_compass_model._database.pre_processing.buildings.Switzerland.get
     extract_stock_floor_area_num_bld,
 )
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     load_pop,
     my_pickle_dump,
     sort_pickle,
@@ -73,6 +72,7 @@ def compute_renovation_loi_energie(
     env_cat_sfh: dict,
     DM_buildings: DataMatrix,
     dm_num_bld_per_size_per_type: DataMatrix,
+    base_year: int,
 ):
     """
 
@@ -83,6 +83,7 @@ def compute_renovation_loi_energie(
         env_cat_sfh (dict): _description_
         DM_buildings (DataMatrix): _description_
         dm_num_bld_per_size_per_type (DataMatrix): _description_
+        base_year (int): last ots year, the stock of this year is used
 
     Returns:
         DataMatrix: DM_buildings["fts"]["building-renovation-rate"]["bld_renovation-rate"] for lever 3
@@ -126,8 +127,12 @@ def compute_renovation_loi_energie(
     # Iterate in the size of buildings and compute the ratio of number of buildings it correspond to
     for col in dm_num_bld_per_size_F.col_labels["Variables"]:
         array_ratio[col] = (
-            dm_num_bld_F.array[0, idx[2023], idx[col], idx["multi-family-households"]]
-            / dm_single_multi_grouped.array[0, idx[2023], idx["bld_stock-number-bld"]]
+            dm_num_bld_F.array[
+                0, idx[base_year], idx[col], idx["multi-family-households"]
+            ]
+            / dm_single_multi_grouped.array[
+                0, idx[base_year], idx["bld_stock-number-bld"]
+            ]
         )
 
         # dm_num_bld_F.operation(
@@ -163,14 +168,14 @@ def compute_renovation_loi_energie(
     for size in ["160 and more", "120 - 159", "100 - 119"]:
         area_necessary_renovated = (
             dm_num_bld_F.array[
-                idx["Vaud"], idx[2023], idx[size], idx["multi-family-households"]
+                idx["Vaud"], idx[base_year], idx[size], idx["multi-family-households"]
             ]
             * avg_size_multi[size]
         )
 
     area_necessary_renovated += (
         dm_num_bld_F.array[
-            idx["Vaud"], idx[2023], idx["80 - 99"], idx["multi-family-households"]
+            idx["Vaud"], idx[base_year], idx["80 - 99"], idx["multi-family-households"]
         ]
         * percent_building_renvoated_80_99
         * avg_size_multi["80 - 99"]
@@ -181,7 +186,7 @@ def compute_renovation_loi_energie(
     ren_rate_min_class_F = area_necessary_renovated / np.sum(
         dm_bld.array[
             idx["Vaud"],
-            idx[2023],
+            idx[base_year],
             idx["bld_floor-area_stock"],
             idx["multi-family-households"],
             :,
@@ -202,8 +207,10 @@ def compute_renovation_loi_energie(
     perc_F = 0.5
     perc_G = 0.5
     # F buildings must be renovated before G buildings
-    renovation_rate_F = ren_rate_min_class_F / (yrs_fts[-1] - yrs_fts[0] + 1) * perc_F
-    renovation_rate_G = ren_rate_min_class_F / (yrs_fts[-2] - yrs_fts[0] + 1) * perc_G
+    # Renovation is spread over the years from the base year to the deadline
+    # (2040 for F, 2035 for G)
+    renovation_rate_F = ren_rate_min_class_F / (yrs_fts[-1] - base_year) * perc_F
+    renovation_rate_G = ren_rate_min_class_F / (yrs_fts[-2] - base_year) * perc_G
     # Before 2035 all type G buildings and some type E
     dm_rr_fts_2.array[
         idx["Vaud"],
@@ -226,20 +233,21 @@ def compute_renovation_loi_energie(
 def update_renovation_out(renov_distrib_fts_3, prop_E_renovated):
     """update renovation out array with proportion of E buildings renovated"""
     idx = renov_distrib_fts_3.idx
+    first_fts_year = renov_distrib_fts_3.col_labels["Years"][0]
     # Renovation out
     renov_distrib_fts_3.array[
         idx["Vaud"],
-        idx[2025] : idx[2035] + 1,
+        idx[first_fts_year] : idx[2035] + 1,
         idx["bld_renovation-redistribution-out"],
         idx["E"],
-    ] = prop_E_renovated[idx[2025] : idx[2035] + 1]
+    ] = prop_E_renovated[idx[first_fts_year] : idx[2035] + 1]
 
     renov_distrib_fts_3.array[
         idx["Vaud"],
-        idx[2025] : idx[2035] + 1,
+        idx[first_fts_year] : idx[2035] + 1,
         idx["bld_renovation-redistribution-out"],
         idx["F"],
-    ] = 1 - prop_E_renovated[idx[2025] : idx[2035] + 1]
+    ] = 1 - prop_E_renovated[idx[first_fts_year] : idx[2035] + 1]
 
     renov_distrib_fts_3.array[
         idx["Vaud"], idx[2040], idx["bld_renovation-redistribution-out"], idx["E"]
@@ -313,6 +321,7 @@ def update_heating_change_proportion(
 
 def update_heating_fts_2(dm_heating_cat_fts_2, dm_heating_cat_ots):
     idx_ots = dm_heating_cat_ots.idx
+    base_year = dm_heating_cat_ots.col_labels["Years"][-1]
     idx = dm_heating_cat_fts_2.idx
     idx_old_cat = [idx["E"], idx["F"]]
     idx_new_cat = [idx["B"], idx["C"], idx["D"]]
@@ -340,7 +349,7 @@ def update_heating_fts_2(dm_heating_cat_fts_2, dm_heating_cat_ots):
     ] = (
         dm_heating_cat_ots.array[
             idx_ots["Vaud"],
-            idx_ots[2023],
+            idx_ots[base_year],
             idx_ots["bld_heating-mix"],
             :,
             :,
@@ -355,7 +364,7 @@ def update_heating_fts_2(dm_heating_cat_fts_2, dm_heating_cat_ots):
     ] = (
         dm_heating_cat_ots.array[
             idx_ots["Vaud"],
-            idx_ots[2023],
+            idx_ots[base_year],
             idx_ots["bld_heating-mix"],
             :,
             :,
@@ -415,7 +424,7 @@ def create_renov_prop_hw(dm_bld_mix):
     idx_prop_multi_single = dm_prop_multi_single.idx
     array_prop_multi_single = dm_prop_multi_single.array[
         idx_prop_multi_single["Vaud"],
-        idx_prop_multi_single[2023],
+        idx_prop_multi_single[dm_prop_multi_single.col_labels["Years"][-1]],
         idx_prop_multi_single["bld_floor-area_stock"],
         :,
     ]
@@ -463,6 +472,8 @@ def run(
 ):  # lever =2 for energy law and 3 for PCV 4 is perfect world 1 is BAU
     construction_period_envelope_cat_sfh = global_var["envelope construction sfh"]
     construction_period_envelope_cat_mfh = global_var["envelope construction mfh"]
+    # Base year = last ots year
+    base_year = DM_buildings["ots"]["floor-intensity"].col_labels["Years"][-1]
 
     # SECTION: Loi Energie - Renovation fts
     # LEVEL 2 Vaud: Loi Energie + Plan Climat
@@ -517,6 +528,7 @@ def run(
         env_cat_sfh,
         DM_buildings,
         dm_num_bld_per_size_per_type,
+        base_year,
     )
 
     ####Ren rate old version###
@@ -539,7 +551,7 @@ def run(
         # Proportion of area in F categoory
         renov_tot_F[household_type] = dm_stock_copy.array[
             idx["Vaud"],
-            idx[2023],
+            idx[base_year],
             idx["bld_floor-area_stock"],
             idx[household_type],
             idx["F"],
@@ -556,7 +568,7 @@ def run(
         idx_renov_old["bld_renovation-rate"],
         idx_renov_old["single-family-households"],
     ] = (
-        renov_tot_F["single-family-households"] / (yrs_fts[-1] - yrs_fts[0] + 1)
+        renov_tot_F["single-family-households"] / (yrs_fts[-1] - base_year)
     ) * 0.85 + renov_yr_E["single-family-households"]
 
     renov_copy_old.array[
@@ -577,8 +589,8 @@ def run(
         idx_renov_old["bld_renovation-rate"],
         idx_renov_old["multi-family-households"],
     ] = (
-        ren_rate_tot_under_750 / (yrs_fts[-1] - yrs_fts[0] + 1)
-        + ren_rate_tot_above_750 / (yrs_fts[-2] - yrs_fts[0] + 1)
+        ren_rate_tot_under_750 / (yrs_fts[-1] - base_year)
+        + ren_rate_tot_above_750 / (yrs_fts[-2] - base_year)
     ) * 0.85 + renov_yr_E["multi-family-households"][:-1]
 
     # 2040
@@ -587,7 +599,7 @@ def run(
         idx_fts[-1],
         idx_renov_old["bld_renovation-rate"],
         idx_renov_old["multi-family-households"],
-    ] = (ren_rate_tot_under_750 / (yrs_fts[-1] - yrs_fts[0] + 1)) * 0.85 + renov_yr_E[
+    ] = (ren_rate_tot_under_750 / (yrs_fts[-1] - base_year)) * 0.85 + renov_yr_E[
         "multi-family-households"
     ][-1]
 
@@ -774,7 +786,7 @@ def run(
     # article  40.1
     idx_fossil = [idx["heating-oil"], idx["gas"]]
     idx_ots = dm_hotwater_ots.idx
-    # Replace the use of fossil fuel for hot water to 0 for new buildings from 2025 and for all buildings from 2035, and replace it by the ideal scenario proportion
+    # Replace the use of fossil fuel for hot water to 0 for new buildings from the first fts year and for all buildings from 2035, and replace it by the ideal scenario proportion
     # There are no buildings catergoies for hotwater technology so we replace it for all the categories at once
     dm_hotwater_fts_2.array[idx["Vaud"], 1:, idx["bld_hw_tech-mix"], idx_fossil] = (
         np.nan
@@ -785,7 +797,7 @@ def run(
     ] = (
         dm_hotwater_ots.array[
             idx_ots["Vaud"],
-            idx_ots[2023],
+            idx_ots[base_year],
             idx["bld_hw_tech-mix"],
             [idx_ots["heating-oil"], idx_ots["gas"]],
         ]
@@ -796,7 +808,7 @@ def run(
     ] = (
         dm_hotwater_ots.array[
             idx_ots["Vaud"],
-            idx_ots[2023],
+            idx_ots[base_year],
             idx["bld_hw_tech-mix"],
             [idx_ots["heating-oil"], idx_ots["gas"]],
         ]
@@ -852,6 +864,10 @@ def run(
 
 
 if __name__ == "__main__":
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     this_dir = os.path.dirname(os.path.abspath(__file__))
     # !FIXME: use the actual values and not the calibration factor
     file = os.path.join(this_dir, "../../../../data/datamatrix/buildings.pickle")
@@ -877,8 +893,6 @@ if __name__ == "__main__":
         "envelope construction sfh": construction_period_envelope_cat_sfh,
         "envelope construction mfh": construction_period_envelope_cat_mfh,
     }
-
-    years_ots = create_years_list(1990, 2023, 1)
     country_list = ["Vaud"]
 
     dm_pop = load_pop(country_list, years_ots)

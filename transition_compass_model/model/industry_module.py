@@ -6,6 +6,7 @@ from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
     init_years_lever,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.interface_class import Interface
 
@@ -28,7 +29,12 @@ def read_data(DM_industry, lever_setting):
 
 
 def industry(
-    lever_setting, years_setting, DM_input, interface=Interface(), calibration=False
+    lever_setting,
+    years_setting,
+    DM_input,
+    interface=Interface(),
+    calibration=False,
+    write_pickle=False,
 ):
     # TODO: understand what to do with calibration and set calibration True
 
@@ -312,6 +318,8 @@ def industry(
     # dm_airpoll = industry_airpollution_interface(DM_material_production, DM_energy_demand)
     # interface.add_link(from_sector='industry', to_sector='air-pollution', dm=dm_airpoll)
 
+    if write_pickle:
+        write_interface_pickles(interface, "industry")
     return results_run, KPI
 
 

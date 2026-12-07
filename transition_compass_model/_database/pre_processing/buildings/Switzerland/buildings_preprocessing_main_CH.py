@@ -18,12 +18,17 @@ from scenarios.build_fts_PCV_LVLEne_pickle import run as fts_PCV_run
 from scenarios.build_fts_technical_limit_pickle import run as fts_techno_run
 from scenarios.build_fts_Tint_heating_pickle import run as fts_Tint_heating_run
 from scenarios.buildings_fts_EP2050_pickle import run as fts_Vaud_EP2050_run
+from scenarios.schwyz.build_fts_schwyz_pickle import run as fts_schwyz_run
 
 from transition_compass_model._database.pre_processing.params import (
     country_list,
     years_fts,
     years_ots,
 )
+
+# Set to True to download again the API data with recent years (e.g. new base year).
+# Old datasets (1990/2000 census, 1995-2012, EP2050+) are always read from the cache.
+REBUILD = False
 
 global_var = load_construction_period_param()
 
@@ -34,7 +39,7 @@ dm_pop = DM_pop["pop"]
 dm_pop_ots = DM_pop["pop"].filter({"Years": years_ots})
 
 print("Running floor area pipeline")
-DM_floor = floor_area_run(global_var, country_list, years_ots)
+DM_floor = floor_area_run(global_var, country_list, years_ots, rebuild=REBUILD)
 # Extract floor area output
 dm_stock_tot = DM_floor["stock tot"]
 dm_stock_cat = DM_floor["stock cat"]
@@ -49,12 +54,15 @@ DM_renov = renovation_run(
     dm_waste_cat,
     years_ots,
     dm_new_raw=DM_floor["new raw"],
+    rebuild=REBUILD,
 )
 # Extract renovation output
 dm_all = DM_renov["floor-area-cat"]
 
 print("Running heating technology pipeline")
-DM_heating = heating_tech_run(global_var, dm_all, country_list, years_ots)
+DM_heating = heating_tech_run(
+    global_var, dm_all, country_list, years_ots, rebuild=REBUILD
+)
 
 print("Running other pipeline")
 DM_other = other_run(country_list, years_ots, years_fts)
@@ -63,13 +71,13 @@ print("Running appliances pipeline")
 DM_appliances = appliances_run(dm_pop.copy(), country_list, years_ots, years_fts)
 
 print("Running hot water pipeline")
-DM_hotwater = hotwater_run(country_list, years_ots)
+DM_hotwater = hotwater_run(country_list, years_ots, rebuild=REBUILD)
 
 print("Running lighting pipeline")
 dm_light = lighting_run(country_list, years_ots)
 
 print("Running services / non-residential pipeline")
-DM_services = services_run(country_list, years_ots)
+DM_services = services_run(country_list, years_ots, rebuild=REBUILD)
 
 DM_all = {
     "floor_renov": DM_renov,
@@ -106,6 +114,9 @@ DM_buildings = fts_Vaud_DLS_run(DM_buildings, lev=4)
 
 print("Compile Scenario technosolution  - Vaud - level 4")
 DM_buildings = fts_techno_run(DM_buildings, lev=4)
+
+DM_buildings = fts_schwyz_run(DM_buildings, lev=2)
+
 
 print("Compile Scenario interpolation  - all scenarios")
 DM_buildings = fts_fill_run(DM_buildings)

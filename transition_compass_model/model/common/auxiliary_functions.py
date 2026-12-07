@@ -1160,6 +1160,85 @@ def linear_fit_ratio(
     return dm
 
 
+def fill_years_to_baseyear(dm, new_baseyear, dm_next=None, old_baseyear=None):
+    """Return a copy of dm with every missing year up to new_baseyear added.
+
+    A new year takes the value of dm_next if dm_next has that year. Otherwise it
+    is interpolated linearly between the closest known years before and after it
+    (from dm and dm_next), or holds the last known value if there is no later year.
+    Finally, NaNs are replaced by the previous year's value, so the new base year is
+    never empty where the old one had data: in the added years, or, if old_baseyear
+    is given, in every year after old_baseyear up to new_baseyear (some fxa leave
+    their old forecast years empty, to be filled at run time from the base year).
+    """
+    years_have = [int(y) for y in dm.col_labels["Years"]]
+    years_next = (
+        [] if dm_next is None else [int(y) for y in dm_next.col_labels["Years"]]
+    )
+    years_add = [
+        y for y in range(years_have[0], new_baseyear + 1) if y not in years_have
+    ]
+
+    def value_at(y):
+        if y in years_have:
+            return dm.array[:, years_have.index(y), ...]
+        if y in years_next:
+            return dm_next.array[:, years_next.index(y), ...]
+        return None
+
+    def to_fill(y):
+        if old_baseyear is None:
+            return y in years_add
+        return old_baseyear < y <= new_baseyear
+
+    years_new = sorted(set(years_have) | set(years_add))
+    arrays = []
+    for y in years_new:
+        arr = value_at(y)
+        if arr is None:
+            prev = max(t for t in years_have if t < y)
+            later = [t for t in years_have + years_next if t > y]
+            if later:
+                nxt = min(later)
+                w = (y - prev) / (nxt - prev)
+                arr = value_at(prev) * (1 - w) + value_at(nxt) * w
+            else:
+                arr = value_at(prev)
+        arr = np.array(arr, dtype=float)
+        if arrays and to_fill(y):
+            arr = np.where(np.isnan(arr), arrays[-1], arr)
+        arrays.append(arr)
+
+    dm_out = DataMatrix(
+        col_labels={**dm.col_labels, "Years": years_new}, units=dm.units
+    )
+    dm_out.array = np.stack(arrays, axis=1)
+    return dm_out
+
+
+def move_baseyear(dm_ots, dm_fts, new_baseyear):
+    """Move the base year of an ots/fts pair, e.g. from 2023 to 2025, when the
+    historical data is not available for the new years.
+
+    The forecast values up to new_baseyear become "historical" values: dm_ots gets
+    every year up to new_baseyear (taken from dm_fts where it has the year, the
+    years in between interpolated linearly, see fill_years_to_baseyear), and
+    dm_fts keeps only the years after new_baseyear.
+
+    Args:
+        dm_ots: historical DataMatrix, ending before new_baseyear
+        dm_fts: forecast DataMatrix (one lever level) with the same structure
+        new_baseyear (int)
+
+    Returns:
+        (dm_ots_new, dm_fts_new): new DataMatrices, the inputs are not modified
+    """
+    dm_ots_new = fill_years_to_baseyear(dm_ots, new_baseyear, dm_next=dm_fts)
+    years_fts = [y for y in dm_fts.col_labels["Years"] if int(y) > new_baseyear]
+    dm_fts_new = dm_fts.filter({"Years": years_fts})
+    return dm_ots_new, dm_fts_new
+
+
 def linear_fitting_ots_db(df_db, years_ots, countries="all"):
     df_db["timescale"] = df_db["timescale"].astype(int)
     levers = list(set(df_db["lever"]))
@@ -1442,6 +1521,20 @@ def my_pickle_dump(
             with open(local_pickle_file, "wb") as handle:
                 pickle.dump(DM_new, handle, protocol=pickle.HIGHEST_PROTOCOL)
     return
+
+
+def write_interface_pickles(interface, from_sector):
+    # Called at the end of each sector, before downstream sectors mutate the links
+    folder = os.path.join(os.path.dirname(__file__), "../../_database/data/interface")
+    for (frm, to), DM in interface.link.items():
+        if frm == from_sector:
+            f = os.path.join(folder, f"{frm}_to_{to}.pickle")
+            try:  # keep the regions not in this run
+                my_pickle_dump(DM, f)
+            except Exception as e:  # stale year axis, LFS pointer, ...
+                print(f"Overwriting {os.path.basename(f)}, cannot merge: {e!s:.100}")
+                with open(f, "wb") as handle:
+                    pickle.dump(DM, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def check_country_in_dm(DM, country_list, file=None):
@@ -1791,7 +1884,7 @@ def rename_cantons(dm):
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../../config/lever_position.json"))
     lever_setting = json.load(f)[0]

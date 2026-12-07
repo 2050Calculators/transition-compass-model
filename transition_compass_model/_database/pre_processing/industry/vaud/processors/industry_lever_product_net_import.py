@@ -7,8 +7,11 @@ import numpy as np
 from transition_compass_model._database.pre_processing.api_routines_CH import (
     get_data_api_CH,
 )
+from transition_compass_model._database.pre_processing.params import (
+    years_fts,
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     load_pop,
 )
 
@@ -178,12 +181,22 @@ def _extract_employees_per_sector_canton(table_id, cache_file):
     return dm_employees
 
 
+# model canton names whose STATENT (French API) label does not contain them
+STATENT_CANTON_LABEL = {
+    "Basel Landschaft": "Basel-Landschaft",
+    "Basel Stadt": "Basel-Stadt",
+    "Geneva": "Genève",
+    "Lucerne": "Luzern",
+    "Zurich": "Zürich",
+}
+
+
 def _compute_fte_ratio(dm_employees, noga_list, canton_name, pop_share_fallback):
     """Return canton/CH FTE ratio for the given list of NOGA 2-digit codes.
 
-    Searches for canton_name in STATENT API labels (returned in French). Falls back
-    to pop_share_fallback if data is unavailable or no matching canton label is found
-    (e.g. when the English canton_name differs from its French API label).
+    Searches for canton_name (mapped via STATENT_CANTON_LABEL) in STATENT API labels
+    (returned in French). Falls back to pop_share_fallback if data is unavailable or
+    no matching canton label is found.
     """
 
     def _div_num(label):
@@ -194,7 +207,8 @@ def _compute_fte_ratio(dm_employees, noga_list, canton_name, pop_share_fallback)
     div_nums = {d: _div_num(d) for d in divs}
 
     ch_labels = [c for c in dm_employees.col_labels["Country"] if "Suisse" in c]
-    canton_labels = [c for c in dm_employees.col_labels["Country"] if canton_name in c]
+    label = STATENT_CANTON_LABEL.get(canton_name, canton_name)
+    canton_labels = [c for c in dm_employees.col_labels["Country"] if label in c]
 
     if not ch_labels or not canton_labels:
         return pop_share_fallback
@@ -355,6 +369,4 @@ def run(years_ots, years_fts, canton_name="Vaud"):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
     run(years_ots, years_fts)

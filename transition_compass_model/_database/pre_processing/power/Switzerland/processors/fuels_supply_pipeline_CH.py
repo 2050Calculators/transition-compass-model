@@ -229,7 +229,8 @@ def run(file_url, local_filename, dm_production, years_ots):
         "wood": ".*bois.*",
         "district-heating": ".*distance.*",
         "waste": ".*industriel.*",
-        "biofuels": ".*biogènes.*",
+        # "CCr liquides" (liquid renewable fuels) from the 2025 edition on
+        "biofuels": ".*biogènes.*|.*CCr liquides.*",
         "biogas": ".*Biogaz.*",
     }
     parameters["mapping"] = mapping  # dictionary,  to rename column headers

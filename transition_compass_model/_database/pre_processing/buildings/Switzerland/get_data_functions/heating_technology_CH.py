@@ -200,7 +200,12 @@ def extract_heating_technologies_old(table_id, file, cat_sfh, cat_mfh):
 
 
 def extract_heating_technologies(
-    file: str, agency: str, dataflow: str, cat_sfh: dict, cat_mfh: dict
+    file: str,
+    agency: str,
+    dataflow: str,
+    cat_sfh: dict,
+    cat_mfh: dict,
+    rebuild: bool = False,
 ) -> DataMatrix:
     """Create a datamatrix with data of the database "Buildings by canton, building category, main energy source for heating, main energy source for hot water and construction period"
 
@@ -219,10 +224,10 @@ def extract_heating_technologies(
         Categories3 : ['B', 'C', 'D', 'E', 'F'] # A and B as well as F and G are groupd in one category
     """
 
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_heating = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_swiss_stats(agency, dataflow, mode="example")
         # Extract buildings floor area
         dm_heating = None

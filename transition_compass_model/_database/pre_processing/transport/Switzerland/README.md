@@ -20,8 +20,8 @@ transition_compass_model/_database/data/datamatrix/transport.pickle
 ```
 
 The main script itself is short. It calls a series of **pipelines** (`processors/`) that
-build the historical data (1990–2023) for passengers, aviation and freight, then a series
-of **scenario builders** (`scenarios/`) that add the future (2025–2050) for each lever
+build the historical data (1990–2025) for passengers, aviation and freight, then a series
+of **scenario builders** (`scenarios/`) that add the future (2030–2050) for each lever
 level. The data extraction and cleaning helpers used by the pipelines live in
 `get_data_functions/`.
 
@@ -33,10 +33,9 @@ transport_preprocessing_main_CH.py
 └── data/                cached raw files and intermediate pickles
 ```
 
-Two files in these folders are not called by the main script:
+One file in these folders is not called by the main script:
 `processors/validate_new_fleet_migration.py` (a one-off check of the switch from STAT-TAB
-to Swiss Stats for new vehicles) and `scenarios/transport_preprocessing_CH_fts.py` (an
-older version of the scenario step).
+to Swiss Stats for new vehicles).
 
 ---
 
@@ -56,8 +55,8 @@ uv run python transport_preprocessing_main_CH.py
 | Setting | Value | Meaning |
 |---|---|---|
 | `country_list` | Switzerland and the 26 cantons | Regions written to the pickle |
-| `years_ots` | 1990–2023, yearly | Historical years |
-| `years_fts` | 2025–2050, every 5 years | Future years |
+| `years_ots` | 1990–2025, yearly | Historical years; 2025 is the base year |
+| `years_fts` | 2030–2050, every 5 years | Future years |
 
 Most data is national. Only a few inputs have real cantonal values (passenger km, car
 fleet, car efficiency, freight tkm). Everything else is copied from Switzerland to each
@@ -131,8 +130,8 @@ territorial. Aviation demand is counted for residents, and the territorial part 
 decide which emissions are local.
 
 **ots / fts / fxa / constant.** These are the top-level keys of the pickle:
-- `ots`: historical values (1990–2023) of variables that have a lever.
-- `fts`: future values (2025–2050) of the same variables, one DataMatrix per lever level
+- `ots`: historical values (1990–2025) of variables that have a lever.
+- `fts`: future values (2030–2050) of the same variables, one DataMatrix per lever level
   (`fts[key][1]` to `fts[key][4]`).
 - `fxa`: variables without a lever. They are the same in every scenario and usually cover
   both historical and future years.
@@ -175,7 +174,7 @@ previous one left in `DM_transport`, so later steps can overwrite earlier ones.
 
 `processors/transport_demand_pipeline.py` (helpers in `get_data_functions/demand_pkm_vkm.py`)
 
-**What it answers:** for each region and year from 1990 to 2023, how many pkm per person
+**What it answers:** for each region and year from 1990 to 2025, how many pkm per person
 are travelled by each mode, and how many vkm that means.
 
 **National pkm.** FSO, *Transport de personnes: prestations de transport*
@@ -201,8 +200,8 @@ both are brought to FSO units:
 Total pkm = pkm per person × population.
 
 **vkm.** FSO, *prestations kilométriques et mouvements des véhicules* (je-f-11.04.01.01)
-gives Swiss vkm by mode (2023 is extrapolated from 2020 on; a 2004 spike in metro/tram is
-removed). The "Cars privés" row (coaches) is counted as `bus`, as for pkm. Swiss occupancy is *FSO pkm / FSO vkm*. Every canton gets the Swiss occupancy,
+gives Swiss vkm by mode, 1990–2025 (2026 edition; years marked "…" are filled with a
+linear fit from 2020 on; a 2004 spike in metro/tram is removed). The "Cars privés" row (coaches) is counted as `bus`, as for pkm. Swiss occupancy is *FSO pkm / FSO vkm*. Every canton gets the Swiss occupancy,
 and its vkm is its pkm divided by that occupancy. Bike and walk have no vkm.
 
 **Output:** `dm_pkm_cap` [pkm/cap], `dm_pkm` [pkm] and `dm_vkm` [vkm], by mode.
@@ -305,9 +304,8 @@ model scraps a vehicle when it reaches its lifetime. Values in years:
 The LDV values come from the observed trend of diesel cars (about 13.5 years). Early
 electric cars seem to leave the fleet after about 5.5 years.
 
-**Electricity emission factor** (`processors/electricity_emissions_pipeline.py`).
-31.1 g CO₂/MJ from 1990 to 2023, falling linearly to 0 in 2050. The main script marks it
-"TO BE REMOVED".
+Emissions from electricity (electric cars, trains, trams, trolleybuses) are not counted in
+the transport module, so no electricity emission factor is built here.
 
 **Fuel emission factors** (`processors/passenger_emission_factors.py`). IPCC 2006
 Guidelines, Volume 2, Chapter 3 (mobile combustion), converted from kg/TJ to g/MJ. For
@@ -437,6 +435,20 @@ CO₂ in the FOEN inventory (for example 2016–2019 from 2015, 2020 from 2021, 
 | `fuel-mix-availability` | SAF budget: 0 until 2030, 51.6 PJ in 2050 (ATAG Waypoint 2050 / Abrantes et al. 2021: 200 Mt of SAF worldwide, 43 MJ/kg, 0.6 % for Switzerland) |
 
 It also returns a `_state` dict with the 2023 values that the future aviation step needs.
+
+**Base year.** The aviation input files end in 2023, so the aviation pipeline and
+`aviation_fts_CH.py` still run on 2023 data and a 2025–2050 forecast grid. The outputs
+are then moved to the model base year (`_move_to_baseyear`): the BAU forecast up to 2025
+becomes the historical value (2024 interpolated), and empty fxa years up to 2025 take the
+previous year's value. The BAU scenario step keeps only the 2030–2050 aviation forecast
+years. This is a temporary fix until the aviation inputs are updated.
+
+**Aviation demand after 2021 is estimated.** Aviation pkm per person is measured only in
+survey years (latest 2021). 2022–2023 are scaled by FOEN CO₂; 2024–2025 come from the BAU
+forecast (about 11,270 km per person in 2025). Newer data are not used yet, on purpose: FSO
+civil aviation asset 36577831 (air passengers to 2025; the code uses 32013522) and the FOEN
+inventory 2026 (CO₂ to 2024; the aviation row moved from 58 to 60). They would give about
+10,440 km per person in 2025. Update when the 2025 survey (MRMT) results are out (2027 at the earliest).
 
 ---
 
@@ -586,6 +598,12 @@ the passenger trend fits.
 Every lever has four levels, from 1 (business as usual) to 4 (most ambitious). The
 scenario builders first fill **all four levels with BAU**, then overwrite specific levels.
 
+**Starting point.** Every scenario line starts from the base-year value (2025, the last
+historical year) and goes straight to its targets (for example a 2030 milestone and the
+2050 goal). The helper is `line_from_baseyear` in `scenarios/scenario_helpers.py`.
+Targets written as "× the 2023 value" (efficiency cuts, split of modes within a group)
+keep 2023 as their reference.
+
 Many policies are coded for **Vaud only** (`dm["Vaud", ...]`). The other cantons keep the
 BAU values unless stated otherwise below. Switzerland sometimes gets a midpoint between
 levels instead (step 6).
@@ -596,26 +614,27 @@ levels instead (step 6).
    and `aviation_fts_CH.py`).
    - pkm per person, by mode: linear trend fitted on 2000–2019, so COVID years are left
      out. Swiss metro/tram is held flat. Modal share and total pkm follow from it.
-   - Technology share of new vehicles: shares extended linearly from 2018–2023, kept
+   - Technology share of new vehicles: shares extended linearly from 2018–2025, kept
      between 0 and 1 and renormalised. With this trend, no new combustion cars are sold
      by 2050.
    - Occupancy: vkm per person extended from 2000–2019 (at least 0; 2W vkm never above its
-     pkm), occupancy = pkm / vkm.
+     pkm), occupancy = pkm / vkm, computed for Switzerland and copied to every canton (as
+     in the historical data).
    - Utilisation rate: the 2010–2019 trend gives the 2050 value. Years in between are a
-     straight line from the 2023 value, to avoid a jump after COVID.
-   - Efficiency of new vehicles: held at 2023.
-   - Fuel mix: road and rail biofuel set to 0 (the 2023 blend is 5.34 %).
+     straight line from the 2025 value, to avoid a jump after COVID.
+   - Efficiency of new vehicles: held at 2025.
+   - Fuel mix: road and rail biofuel set to 0 (the 2023 blend is 5.34 %, held to 2025).
    - Freight:
-     - tkm: linear trend 2010–2023.
-     - Modal share: trend of the shares 2010–2023.
+     - tkm: linear trend 2010–2025.
+     - Modal share: trend of the shares 2010–2025.
      - Efficiency of new trucks: level 1 follows the EP2050+ WWB trajectory, level 4 the
-       ZERO-B trajectory. Both are applied relative to 2023, because historical road
+       ZERO-B trajectory. Both are applied relative to 2025, because historical road
        efficiency was rescaled to FOEN CO₂. Rail follows EP2050+ energy per tkm. Levels
        2 and 3 sit 1/3 and 2/3 of the way.
-     - Technology share of new trucks: level 1 held at 2023, level 4 EP2050+ ZERO-B new
+     - Technology share of new trucks: level 1 held at 2025, level 4 EP2050+ ZERO-B new
        registrations, levels 2–3 at 1/3 and 2/3.
-     - Utilisation rate: level 1 held at 2023, level 4 follows the ZERO-B trajectory
-       relative to 2023, levels 2–3 at 1/3 and 2/3. The load factor is held at 2023 in
+     - Utilisation rate: level 1 held at 2025, level 4 follows the ZERO-B trajectory
+       relative to 2025, levels 2–3 at 1/3 and 2/3. The load factor is held at 2025 in
        every level.
    - Aviation (all levels):
 
@@ -635,41 +654,44 @@ levels instead (step 6).
    - Modal share, levels 2–4: in 2050, cars and motorbikes 53 %, public transport 38 %,
      walking and cycling 9 % (walk 5 %, bike 4 %). Public transport reaches 30 % in 2030
      and cycling 4 % in 2035. Within each group, modes keep their 2023 proportions.
-   - Occupancy, level 2: 1.9 people per car in 2030 (later overwritten in step 6).
+     Straight lines 2025 → 2030 → 2035 → 2050; the other modes are scaled so that the
+     shares add up to 1 in each milestone year.
+   - Occupancy, level 2: 1.9 people per car in 2030, straight line from 2025 (later
+     overwritten in step 6).
    - Efficiency of new cars, level 2: by 2050, −39 % for combustion cars, −13 % for
      electric cars and the average of the two for plug-in hybrids, compared with 2023
-     (source: canton de Vaud).
+     (source: canton de Vaud). Straight line from 2025.
    - Technology share of new vehicles:
-     - level 1: the PCV path, 65 % electric and plug-in cars in new sales in 2035, then the
-       same trend continues. The code comment says levels 1 and 2 are swapped for now;
-     - levels 2–3: BAU, with Vaud new buses reaching 80 % electric (`BEV` + `CEV`) in 2050;
+     - level 1: the PCV path, 65 % electric and plug-in cars in new sales in 2035 (straight
+       line from 2025), then the same slope continues. The code comment says levels 1 and 2 are swapped for now;
+     - levels 2–3: BAU, with Vaud new buses reaching 80 % electric (`BEV` + `CEV`) in 2050
+       (straight line from 2025, BEV/CEV split as in 2025);
      - level 4: 100 % electric new cars and 100 % `CEV` new buses from 2030.
    - pkm per person:
-     - level 1: Vaud back to its 2019 value from 2030; **all other regions held flat at
-       2023**;
-     - level 2: 2023 value + 2 %, held flat;
+     - level 1: Vaud back to its 2019 (pre-COVID) value by 2030, or its 2025 value if that
+       is higher, then flat; **all other regions held flat at 2025**;
+     - level 2: 2025 value, held flat;
      - levels 3–4: 10.4 billion pkm in 2050 (Statistique Vaud), divided by the 2050
-       population.
+       population, straight line from 2025.
 3. **Rail freight +45 %** (`transport_fts_PCV2.py`, level 2, every canton). The rail
-   share in 2050 is set so that rail tkm in 2050 = 1.45 × rail tkm in 2023. Switzerland
-   keeps BAU.
+   share in 2050 is set so that rail tkm in 2050 = 1.45 × rail tkm in 2025, straight line
+   from 2025. Switzerland keeps BAU.
 4. **Decent living standard, DLS** (`transport_fts_DLS.py`, level 4):
    - Freight tkm, every canton: in 2050, the 41 % of freight that is goods for consumers
-     falls by 16 %. The formula is 2023 × (0.41 × 0.84 + 0.6), so 2050 = 94.4 % of 2023.
-     Switzerland keeps BAU.
-   - Utilisation rate, all regions: +10 % in 2050 compared with BAU.
+     falls by 16 %. The formula is 2025 × (0.41 × 0.84 + 0.6), so 2050 = 94.4 % of 2025,
+     straight line from 2025. Switzerland keeps BAU.
+   - Utilisation rate, all regions: +10 % in 2050 compared with BAU, straight line from
+     2025.
    - Modal share, all regions: in 2050, cars and motorbikes 18.1 % (587 of 3,241 pkm/cap),
      public transport 35.3 % (1,143 of 3,241 pkm/cap), walking and cycling 46.6 %. Within each
      group, modes keep their 2023 proportions. Values from the SWICE working paper on
-     decent-living mobility.
-   - pkm per person, all regions: 3,241 pkm/cap/year in 2050, and 95 % of the 2023 value
-     in 2025.
+     decent-living mobility. Straight line from 2025.
+   - pkm per person, all regions: 3,241 pkm/cap/year in 2050, straight line from 2025.
 5. **Car efficiency** (`tra_techchnology_fts.py`, level 4, all regions). Smaller cars:
-   new-car efficiency in 2025 is 2/3 of 2023. In 2050 it is 2023 × the PCV reduction of
-   step 2 × 2/3. For electric cars, half of sales are also assumed to be small cars using
-   11 kWh/100 km (0.396 MJ/km), from 2025. For Switzerland this gives new electric cars
-   at 0.466 MJ/km in 2025 and 0.431 MJ/km in 2050 (12 kWh/100 km), against 0.80 MJ/km in
-   2023. An EP2050+ ZERO-B variant exists in the file but is switched off.
+   in 2050 new-car efficiency is 2023 × the PCV reduction of step 2 × 2/3. For electric
+   cars, half of 2050 sales are also assumed to be small cars using 11 kWh/100 km
+   (0.396 MJ/km). Straight line from the 2025 value to 2050 (no step in an earlier year).
+   An EP2050+ ZERO-B variant exists in the file but is switched off.
 6. **Fill gaps** (`transport_fts_fill.py`):
    - Modal share, level 3, all regions: in 2050, rail 32 %, bus and metro/tram 9 %, walk
      11 %, bike 9 %, cars and motorbikes the remaining 39 % (2023 proportions within each
@@ -677,7 +699,7 @@ levels instead (step 6).
    - Technology share of new vehicles, level 3, all regions: no new combustion cars
      (diesel, gasoline, gas) from 2035, 100 % `CEV` new buses in 2050.
    - Car occupancy, levels 2–4, all regions: +0.1, +0.2 and +0.3 people per car in 2050
-     compared with level 1, reached linearly from 2025. This replaces the Vaud PCV value
+     compared with level 1, reached linearly from the 2025 value. This replaces the Vaud PCV value
      of step 2. Other modes keep the level-1 values.
    - Efficiency of new vehicles: level 2 for Switzerland = 25 % of the way from level 1 to
      level 4. Level 3 for all regions = halfway between level 2 (before this change) and
@@ -693,19 +715,19 @@ levels instead (step 6).
 
 | Lever (pickle key) | Level 1 | Level 2 | Level 3 | Level 4 |
 |---|---|---|---|---|
-| `pkm` | Vaud: 2019 value; others: flat at 2023 | Vaud: 2023 + 2 %; CH: 25 % towards L4; other cantons: BAU trend | Vaud: 10.4 bn pkm; CH: 75 % towards L4; other cantons: BAU trend | 3,241 pkm/cap in 2050 |
+| `pkm` | Vaud: max(2019, 2025) value from 2030; others: flat at 2025 | Vaud: flat at 2025; CH: 25 % towards L4; other cantons: BAU trend | Vaud: 10.4 bn pkm; CH: 75 % towards L4; other cantons: BAU trend | 3,241 pkm/cap in 2050 |
 | `passenger_modal-share` | BAU trend | Vaud: PCV; CH: halfway L1–L3; other cantons: BAU | rail 32 %, bike 9 %, walk 11 % | DLS shares |
 | `passenger_occupancy` | BAU (vkm trend) | cars +0.1 by 2050 | cars +0.2 by 2050 | cars +0.3 by 2050 |
 | `passenger_utilization-rate` | BAU | 25 % towards L4 | 75 % towards L4 | BAU + 10 % in 2050 |
 | `passenger_technology-share_new` | BAU; Vaud cars: PCV path | BAU; Vaud buses 80 % BEV + CEV | no combustion cars from 2035, buses 100 % CEV | Vaud: 100 % electric cars and CEV buses from 2030; others: BAU |
-| `passenger_veh-efficiency_new` | flat at 2023 | Vaud: PCV gains; CH: 25 % towards L4; other cantons: flat | halfway between L2 (before fill) and L4 | smaller cars |
+| `passenger_veh-efficiency_new` | flat at 2025 | Vaud: PCV gains; CH: 25 % towards L4; other cantons: flat | halfway between L2 (before fill) and L4 | smaller cars |
 | `passenger_aviation-pkm` | +4 %/year | +2.9 %/year | +2 %/year | −2 %/year |
 | `fuel-mix` | no SAF; road and rail biofuel 0 | half of L3 SAF | SAF budget | same as L3 |
-| `freight_tkm` | trend 2010–2023 | 25 % towards L4 | 75 % towards L4 | cantons: DLS (94.4 % of 2023); CH: trend |
-| `freight_modal-share` | trend 2010–2023 | cantons: rail tkm +45 %; CH: trend | cantons: rail 60 % of non-aviation; CH: trend | cantons: rail 70 % of non-aviation; CH: trend |
+| `freight_tkm` | trend 2010–2025 | 25 % towards L4 | 75 % towards L4 | cantons: DLS (94.4 % of 2025); CH: trend |
+| `freight_modal-share` | trend 2010–2025 | cantons: rail tkm +45 %; CH: trend | cantons: rail 60 % of non-aviation; CH: trend | cantons: rail 70 % of non-aviation; CH: trend |
 | `freight_vehicle-efficiency_new` | EP2050+ WWB trajectory | 1/3 towards L4 | 2/3 towards L4 | EP2050+ ZERO-B trajectory |
-| `freight_technology-share_new` | flat at 2023 | 1/3 towards L4 | 2/3 towards L4 | EP2050+ ZERO-B (road) |
-| `freight_utilization-rate` | flat at 2023 | 1/3 towards L4 | 2/3 towards L4 | EP2050+ ZERO-B utilisation (road) |
+| `freight_technology-share_new` | flat at 2025 | 1/3 towards L4 | 2/3 towards L4 | EP2050+ ZERO-B (road) |
+| `freight_utilization-rate` | flat at 2025 | 1/3 towards L4 | 2/3 towards L4 | EP2050+ ZERO-B utilisation (road) |
 
 "BAU trend" for pkm means the 2000–2019 trend of step 1, which grows: it is higher than
 level 1 for every canton except Vaud.
@@ -750,7 +772,6 @@ DM_transport
 ├── fxa
 │   ├── passenger_tech                  fleet tech share, new vehicles, waste, fleet efficiency
 │   ├── passenger_vehicle-lifetime      [years]
-│   ├── emission-factor-electricity     [g/MJ]
 │   ├── freight_mode_other              tkm per vehicle, renewal rate  [IWW, aviation, marine, rail]
 │   ├── freight_mode_road               lifetime [vkm]  [HDVH, HDVL, HDVM]
 │   ├── freight_tech                    fleet tech share, fleet efficiency
@@ -761,7 +782,7 @@ DM_transport
 ```
 
 All DataMatrices have `Country` = Switzerland and the 26 cantons (plus any other country
-already in the pickle). `ots` matrices cover 1990–2023, `fts` matrices 2025–2050 in
+already in the pickle). `ots` matrices cover 1990–2025, `fts` matrices 2030–2050 in
 5-year steps, and most `fxa` matrices both. In `passenger_tech` and `freight_tech` the
 future years are NaN or flat: the model recomputes them from the fleet stock-flow.
 

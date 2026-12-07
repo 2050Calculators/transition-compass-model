@@ -7,7 +7,6 @@ from transition_compass_model._database.pre_processing.buildings.Switzerland.get
     extract_nb_of_apartments_per_building_type_v2,
 )
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     dm_add_missing_variables,
     linear_fitting,
     load_pop,
@@ -156,7 +155,7 @@ def adjust_heat_pumps_hot_water_COP(dm_efficiencies, COP_HP_HW):
     return dm
 
 
-def run(country_list, years_ots):
+def run(country_list, years_ots, rebuild=False):
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",
@@ -227,7 +226,9 @@ def run(country_list, years_ots):
     file = os.path.join(
         this_dir, "../data/bld_hotwater_technology_2021-2023_swiss_stat.pickle"
     )
-    dm_tech_mix = hw.extract_hotwater_technologies_v2(file, agency, dataflow)
+    dm_tech_mix = hw.extract_hotwater_technologies_v2(
+        file, agency, dataflow, rebuild=rebuild
+    )
 
     # still on stat tab
     # Tech mix 1990 and 2000
@@ -251,7 +252,7 @@ def run(country_list, years_ots):
         this_dir, "../data/bld_apartments_per_bld_type_swiss_stat.pickle"
     )
     dm_apt = extract_nb_of_apartments_per_building_type_v2(
-        file, agency, dataflow, cantons_en
+        file, agency, dataflow, cantons_en, rebuild=rebuild
     )
 
     # Extrapolate number of apartments based on apt/pop
@@ -402,6 +403,10 @@ def run(country_list, years_ots):
 
 
 if __name__ == "__main__":
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",
@@ -431,6 +436,4 @@ if __name__ == "__main__":
         "Zurich",
     ]
     country_list = cantons_en + ["Switzerland"]
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
     DM = run(country_list, years_ots)

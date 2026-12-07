@@ -3,9 +3,11 @@ import os
 import pickle
 
 import numpy as np
-import pandas as pd
 import scenarios.helpers_PCV2 as wkf
 
+from transition_compass_model._database.pre_processing.transport.Switzerland.scenarios.scenario_helpers import (
+    line_from_baseyear,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     linear_fitting,
     my_pickle_dump,
@@ -19,36 +21,6 @@ cat_dict = {
 }
 
 
-def define_variables_for_lever(DM_transport, lever: int):
-    dm_modal_share_lever = DM_transport["fts"]["passenger_modal-share"][lever].copy()
-
-    idx = dm_modal_share_lever.idx
-    dm_modal_share_lever.array[idx["Vaud"], idx[2025] + 1 :, :, :] = (
-        np.nan
-    )  # clear level except for 2025
-    dm_modal_share_lever_tmp = None
-
-    return dm_modal_share_lever, idx, dm_modal_share_lever_tmp
-
-
-def update_lever_in_loop(
-    key, cat, dm_modal_ots_cat, idx_ots, dict_ratio, array_lever, year=2050
-):
-    dm_modal_share_lever, idx, dm_modal_share_lever_tmp = array_lever
-
-    dm_modal_fts_cat_lever = dm_modal_share_lever.filter({"Categories1": cat})
-    dm_modal_fts_cat_lever.array[idx["Vaud"], idx[year], ...] = (
-        dict_ratio[key] * dm_modal_ots_cat.array[idx_ots["Vaud"], idx_ots[2023], ...]
-    )
-
-    if dm_modal_share_lever_tmp is None:
-        dm_modal_share_lever_tmp = dm_modal_fts_cat_lever.copy()
-    else:
-        dm_modal_share_lever_tmp.append(dm_modal_fts_cat_lever, dim="Categories1")
-
-    return dm_modal_share_lever, idx, dm_modal_share_lever_tmp
-
-
 def run(DM_transport, country_list, years_ots, years_fts):
     # TODO : reorganize to only have PCV1 things here and keep and move other things either to PCV2 or DLS py file.
 
@@ -58,39 +30,44 @@ def run(DM_transport, country_list, years_ots, years_fts):
     dm_modal_share_ots = DM_transport["ots"]["passenger_modal-share"].copy()
 
     # Scénario 2, 3 and 4 respectively: PCV1, PCV2,  DLS
+    # Every line starts from the base-year value (last ots year) and goes straight to
+    # the PCV targets: TP modes in 2030, bike in 2035, all modes in 2050.
 
     # Calcul coefficient 2050 selon OTS. On prend les parts modales de 2050,
     # mais on garde les proportions de 2023 entre les différents modes dans TP, MA et TIM
     # (Source: vision 2050)
-
     # 3.3% velo et 5% marche
     obj_PCV2_2050 = {"TIM": 0.53, "TP": 0.38, "MA": 0.09}
 
-    # Assing CITEC values to 2050 using the 2023 split within categories
-    idx_ots = dm_modal_share_ots.idx
-    param_3 = define_variables_for_lever(DM_transport, 3)
+    dm_modal_share_3 = DM_transport["fts"]["passenger_modal-share"][3].copy()
+    idx_fts = dm_modal_share_3.idx
+    i_vd = idx_fts["Vaud"]
+    i_var = idx_fts["tra_passenger_modal-share"]
+    dm_modal_share_3.array[i_vd, ...] = np.nan
 
+    # 2050: CITEC values, split within each group as in 2023
     for key, cat in cat_dict.items():
         dm_modal_ots_cat = dm_modal_share_ots.filter({"Categories1": cat})
         dm_modal_ots_cat.normalise(dim="Categories1", inplace=True, keep_original=False)
-        # level 3
+        idx_cat = dm_modal_ots_cat.idx
+        for mode in cat:
+            dm_modal_share_3.array[i_vd, idx_fts[2050], i_var, idx_fts[mode]] = (
+                obj_PCV2_2050[key]
+                * dm_modal_ots_cat.array[
+                    idx_cat["Vaud"], idx_cat[2023], i_var, idx_cat[mode]
+                ]
+            )
+    values_2050 = {"walk": 0.05, "bike": 0.04}
+    for key, values in values_2050.items():
+        dm_modal_share_3.array[i_vd, idx_fts[2050], i_var, idx_fts[key]] = values
+    dm_modal_share_3 = line_from_baseyear(
+        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+    )
 
-        param_3 = update_lever_in_loop(
-            key, cat, dm_modal_ots_cat, idx_ots, obj_PCV2_2050, param_3
-        )
-
-    dm_modal_share_3, idx_fts, dm_modal_share_3_tmp = param_3
-
-    dm_modal_share_3_tmp.sort("Categories1")
-    dm_modal_share_3 = dm_modal_share_3_tmp.copy()
-
-    # Get respective share of public transport and TIM in 2023 to keep the same proportion in 2030 and 2050
+    # Get respective share of public transport in 2023 to keep the same proportion in 2030
     share_TP = dm_modal_share_ots.filter({"Categories1": ["rail", "metrotram", "bus"]})
     share_TP.normalise(dim="Categories1", inplace=True, keep_original=False)
     idx_TP = share_TP.idx
-    share_TIM = dm_modal_share_ots.filter({"Categories1": ["LDV", "2W"]})
-    share_TIM.normalise(dim="Categories1", inplace=True, keep_original=False)
-    idx_TIM = share_TIM.idx
 
     # Calculate the values for PCV2 in 2030 based on the 2023 proportions
     values_pcv2_2030 = {
@@ -102,85 +79,27 @@ def run(DM_transport, country_list, years_ots, years_fts):
     }  # Source: PCV
     values_pcv2_2035 = {"bike": 0.04}
 
-    idx_fts = dm_modal_share_3.idx
-
+    # 2030: TP targets, the other modes scaled so that the shares sum to 1
     for key, values in values_pcv2_2030.items():
-        dm_modal_share_3.array[
-            idx_fts["Vaud"],
-            idx_fts[2030],
-            idx_fts["tra_passenger_modal-share"],
-            idx_fts[key],
-        ] = values
+        dm_modal_share_3.array[i_vd, idx_fts[2030], i_var, idx_fts[key]] = values
+    dm_modal_share_3.normalise_non_fixed_values(cat_dict["TP"], idx_fts[2030])
 
-    dm_modal_share_3.array[
-        idx_fts["Vaud"],
-        idx_fts[2035] :,
-        idx_fts["tra_passenger_modal-share"],
-        :,
-    ] = np.nan
+    # 2035-2045: straight line between 2030 and 2050
+    dm_modal_share_3.array[i_vd, idx_fts[2035] : idx_fts[2050], i_var, :] = np.nan
+    dm_modal_share_3 = line_from_baseyear(
+        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+    )
 
+    # 2035: bike target, the other modes scaled so that the shares sum to 1
     for key, values in values_pcv2_2035.items():
-        dm_modal_share_3.array[
-            idx_fts["Vaud"],
-            idx_fts[2035],
-            idx_fts["tra_passenger_modal-share"],
-            idx_fts[key],
-        ] = values
-
-    linear_fitting(dm_modal_share_3, dm_modal_share_3.col_labels["Years"])
-
-    for key, values in values_pcv2_2030.items():
-        dm_modal_share_3.array[
-            idx_fts["Vaud"],
-            idx_fts[2030],
-            idx_fts["tra_passenger_modal-share"],
-            idx_fts[key],
-        ] = values
-
-    fixed_cat = cat_dict["TP"]
-    dm_modal_share_3.normalise_non_fixed_values(fixed_cat, idx_fts[2030])
-    dm_modal_share_3.normalise(dim="Categories1", inplace=True)
-
-    for key, values in values_pcv2_2035.items():
-        dm_modal_share_3.array[
-            idx_fts["Vaud"],
-            idx_fts[2035],
-            idx_fts["tra_passenger_modal-share"],
-            idx_fts[key],
-        ] = values
-
+        dm_modal_share_3.array[i_vd, idx_fts[2035], i_var, idx_fts[key]] = values
     dm_modal_share_3.normalise_non_fixed_values(["bike"], idx_fts[2035])
 
-    # dm_modal_share_3.normalise(dim="Categories1", inplace=True)
-    dm_modal_share_3.array[
-        idx_fts["Vaud"],
-        idx_fts[2040] :,
-        idx_fts["tra_passenger_modal-share"],
-        :,
-    ] = np.nan
-
-    dm_modal_share_3.array[
-        idx_fts["Vaud"],
-        idx_fts[2050],
-        idx_fts["tra_passenger_modal-share"],
-        :,
-    ] = dm_modal_share_3_tmp.array[
-        idx_fts["Vaud"],
-        idx_fts[2050],
-        idx_fts["tra_passenger_modal-share"],
-        :,
-    ]
-
-    values_2050 = {"walk": 0.05, "bike": 0.04}
-    for key, values in values_2050.items():
-        dm_modal_share_3.array[
-            idx_fts["Vaud"],
-            idx_fts[2050],
-            idx_fts["tra_passenger_modal-share"],
-            idx_fts[key],
-        ] = values
-
-    linear_fitting(dm_modal_share_3, dm_modal_share_3.col_labels["Years"])
+    # 2040, 2045: straight line between 2035 and 2050
+    dm_modal_share_3.array[i_vd, idx_fts[2040] : idx_fts[2050], i_var, :] = np.nan
+    dm_modal_share_3 = line_from_baseyear(
+        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+    )
     dm_modal_share_3.normalise(dim="Categories1", inplace=True)
 
     DM_fts["fts"]["passenger_modal-share"] = {
@@ -195,16 +114,16 @@ def run(DM_transport, country_list, years_ots, years_fts):
 
     dm_occupancy_ots = DM_transport["ots"]["passenger_occupancy"]
 
-    # Scénario PCV:
+    # Scénario PCV: 1.9 people per car in 2030, straight line from the base year and
+    # flat after. The other modes stay at their base-year value.
     idx = dm_occupancy_2.idx
-    dm_occupancy_2.array[
-        idx["Vaud"], idx[2030] :, idx["tra_passenger_occupancy"], :
-    ] = np.nan
-
+    dm_occupancy_2.array[idx["Vaud"], :, idx["tra_passenger_occupancy"], :] = np.nan
     dm_occupancy_2.array[
         idx["Vaud"], idx[2030], idx["tra_passenger_occupancy"], idx["LDV"]
     ] = 1.9
-    dm_occupancy_2.fill_nans(dim_to_interp="Years")
+    dm_occupancy_2 = line_from_baseyear(
+        dm_occupancy_2, dm_occupancy_ots, countries=["Vaud"]
+    )
 
     DM_fts["fts"]["passenger_occupancy"] = {2: dm_occupancy_2}
     for i in [1, 3, 4]:
@@ -252,13 +171,14 @@ def run(DM_transport, country_list, years_ots, years_fts):
         )
         dm_new_eff_2.array[
             idx["Vaud"],
-            1 : idx[2050],
+            : idx[2050],
             idx["tra_passenger_veh-efficiency_new"],
             idx["LDV"],
             idx[cat],
         ] = np.nan
 
-    linear_fitting(dm_new_eff_2, dm_new_eff_2.col_labels["Years"])
+    # Straight line from the base year to the 2050 target
+    dm_new_eff_2 = line_from_baseyear(dm_new_eff_2, dm_new_eff_ots, countries=["Vaud"])
 
     DM_fts["fts"]["passenger_veh-efficiency_new"] = DM_transport["fts"][
         "passenger_veh-efficiency_new"
@@ -268,7 +188,9 @@ def run(DM_transport, country_list, years_ots, years_fts):
     # ======================  NEW SALES VEHICLES  ========================================================
 
     dm_new_tech_share_1 = DM_transport["fts"]["passenger_technology-share_new"][1]
-    dm_new_tech_share_1 = wkf.compute_tech_share_for_buses(dm_new_tech_share_1)
+    dm_new_tech_share_1 = wkf.compute_tech_share_for_buses(
+        dm_new_tech_share_1, DM_transport["ots"]["passenger_technology-share_new"]
+    )
     # dm_new
 
     DM_transport["fts"]["passenger_technology-share_new"][
@@ -337,6 +259,27 @@ def run(DM_transport, country_list, years_ots, years_fts):
         min_tb=0,
     )
 
+    # LDV technologies with a 2035 target: straight line from the base year to 2035,
+    # same slope after 2035 (not below 0)
+    base_year = dm_new_tech_share_ots.col_labels["Years"][-1]
+    idx = dm_new_tech_share_trend_PCV.idx
+    years_all = np.array(dm_new_tech_share_trend_PCV.col_labels["Years"], dtype=float)
+    after_base = years_all > base_year
+    for key, value_2035 in values_2035_new_tech_share.items():
+        sl = (
+            idx["Vaud"],
+            slice(None),
+            idx["tra_passenger_technology-share_new"],
+            idx["LDV"],
+            idx[key],
+        )
+        value_base = dm_new_tech_share_trend_PCV.array[sl][idx[base_year]]
+        slope = (value_2035 - value_base) / (2035 - base_year)
+        line = value_base + slope * (years_all - base_year)
+        series = dm_new_tech_share_trend_PCV.array[sl]
+        series[after_base] = np.maximum(line[after_base], 0)
+        dm_new_tech_share_trend_PCV.array[sl] = series
+
     dm_new_tech_share_trend_PCV.normalise(dim="Categories2", inplace=True)
     dm_new_tech_share_2_PVC = dm_new_tech_share_trend_PCV.filter(
         {"Years": dm_new_tech_share_2.col_labels["Years"]}
@@ -344,22 +287,23 @@ def run(DM_transport, country_list, years_ots, years_fts):
     # DM_fts["fts"]["passenger_technology-share_new"][2] = { 2: dm_new_tech_share_2_PVC}
 
     # Scénario DLS 4:
-    values_2025_new_tech_share_4 = {
+    values_2030_new_tech_share_4 = {
         "BEV": 1,
         "ICE-diesel": 0,
         "ICE-gasoline": 0,
         "PHEV-diesel": 0,
         "PHEV-gasoline": 0,
     }
+    # From 2030 (first fts year): new cars all BEV, new buses all CEV
     idx = dm_new_tech_share_4.idx
     dm_new_tech_share_4.array[
         idx["Vaud"],
-        1:,
+        :,
         idx["tra_passenger_technology-share_new"],
         [idx["LDV"], idx["bus"]],
         :,
     ] = np.nan
-    for key, values in values_2025_new_tech_share_4.items():
+    for key, values in values_2030_new_tech_share_4.items():
         dm_new_tech_share_4.array[
             idx["Vaud"],
             idx[2030] :,
@@ -396,39 +340,29 @@ def run(DM_transport, country_list, years_ots, years_fts):
 
     # ======================  DEMANDE  ========================================================
 
-    dm_pkm_1 = DM_transport["fts"]["pkm"][1]
-
-    dm_pkm_2 = DM_transport["fts"]["pkm"][2]
     dm_pkm_ots = DM_transport["ots"]["pkm"]
-
     idx = dm_pkm_ots.idx
+    base_year = dm_pkm_ots.col_labels["Years"][-1]
     demande_transport_2019 = dm_pkm_ots.array[idx["Vaud"], idx[2019], 0]
-    demande_transport_2023 = dm_pkm_ots.array[idx["Vaud"], idx[2023], 0]
-    croissance_demande_annuelle = 0.0091
+    demande_transport_base = dm_pkm_ots.array[idx["Vaud"], idx[base_year], 0]
 
-    idx_fts = dm_pkm_2.idx
-    dm_pkm_2.array[idx_fts["Vaud"], :, 0] = np.nan
-    dm_pkm_2.array[idx_fts["Vaud"], idx_fts[2025] :, 0] = (
-        demande_transport_2023 * 1.01 * 1.01
+    # Level 1, Vaud: back to the 2019 (pre-COVID) demand by 2030, flat after. If the
+    # base-year demand is already higher than 2019, it is kept instead.
+    # Other countries: flat at their base-year demand.
+    dm_pkm_1 = DM_transport["fts"]["pkm"][1].copy()
+    idx_fts = dm_pkm_1.idx
+    dm_pkm_1.array[...] = np.nan
+    dm_pkm_1.array[idx_fts["Vaud"], idx_fts[2030], 0] = max(
+        demande_transport_2019, demande_transport_base
     )
-    dm_pkm_2.fill_nans("Years")
+    dm_pkm_1 = line_from_baseyear(dm_pkm_1, dm_pkm_ots)
 
-    # dm_pkm_2.array[idx["Vaud"], idx[2025] : idx[2050] + 1, 0] = np.nan
-    # dm_pkm_2.array[idx["Vaud"], idx[2030], 0] = (
-    #     demande_transport_2019 * (1 + croissance_demande_annuelle) ** 5
-    # )
-    dm_pkm_1 = dm_pkm_ots.copy()
-    dm_pkm_1.add(np.nan, dim="Years", dummy=True, col_label=years_fts)
-    idx = dm_pkm_1.idx
-    dm_pkm_1.array[idx["Vaud"], idx[2025] :, 0] = np.nan
-    dm_pkm_1.array[idx["Vaud"], idx[2030], 0] = demande_transport_2019
-    dm_pkm_1.array[idx["Vaud"], idx[2050], 0] = demande_transport_2019
-    dm_pkm_1.fill_nans("Years")
-    dm_pkm_1 = dm_pkm_1.filter({"Years": years_fts})
+    # Level 2: flat at the base-year demand
+    dm_pkm_2 = DM_transport["fts"]["pkm"][2].copy()
+    dm_pkm_2.array[idx_fts["Vaud"], :, 0] = demande_transport_base
 
     # SCENARIO STAT VAUD
-    dm_pkm_3 = DM_transport["fts"]["pkm"][3]
-    idx = dm_pkm_3.idx
+    dm_pkm_3 = DM_transport["fts"]["pkm"][3].copy()
     # Téléchargement de la population dans le futur
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     lfs_interface_data_file = os.path.join(
@@ -439,113 +373,14 @@ def run(DM_transport, country_list, years_ots, years_fts):
         DM_lfs = pickle.load(handle)
         dm_pop = DM_lfs["pop"]
     idx_pop = dm_pop.idx
-    dm_pkm_3.array[idx["Vaud"], :, 0] = np.nan
-    dm_pkm_3.array[idx["Vaud"], idx[2025], 0] = dm_pkm_1.array[
-        idx["Vaud"], idx[2025], 0
-    ]
-    dm_pkm_3.array[idx["Vaud"], idx[2050], 0] = (
+    # Level 3: 10.4 bn pkm in 2050, straight line from the base year
+    dm_pkm_3.array[idx_fts["Vaud"], :, 0] = np.nan
+    dm_pkm_3.array[idx_fts["Vaud"], idx_fts[2050], 0] = (
         10.4 * 10**9 / dm_pop.array[idx_pop["Vaud"], idx_pop[2050], 0]
     )
-    dm_pkm_3.fill_nans("Years")
+    dm_pkm_3 = line_from_baseyear(dm_pkm_3, dm_pkm_ots, countries=["Vaud"])
 
     DM_fts["fts"]["pkm"] = {1: dm_pkm_1, 2: dm_pkm_2, 3: dm_pkm_3, 4: dm_pkm_3}
-
-    # ======================  MESURE 5  ==================================== (CALCULER LES EMISSIONS MOYENNES DU NOUVEAU PARC EN 2021)
-
-    df_mesure_5 = pd.DataFrame(index=dm_new_eff_ots.col_labels["Categories2"])
-
-    idx = dm_new_eff_ots.idx
-    efficiency_2018 = dm_new_eff_ots.array[
-        idx["Vaud"], idx[2018], idx["tra_passenger_veh-efficiency_new"], idx["LDV"], :
-    ]
-    df_mesure_5["efficiency 2018"] = efficiency_2018
-
-    idx = dm_new_tech_share_ots.idx
-    market_shares_2018 = dm_new_tech_share_ots.array[
-        idx["Vaud"], idx[2018], idx["tra_passenger_technology-share_new"], idx["LDV"], :
-    ]
-    df_mesure_5["part de marché 2018"] = market_shares_2018
-
-    idx = dm_new_eff_2.idx
-    efficiency_2035 = dm_new_eff_2.array[
-        idx["Vaud"], idx[2035], idx["tra_passenger_veh-efficiency_new"], idx["LDV"], :
-    ]
-    df_mesure_5["efficiency 2035"] = efficiency_2035
-
-    idx = dm_new_tech_share_2.idx
-    market_shares_2035 = dm_new_tech_share_2.array[
-        idx["Vaud"], idx[2035], idx["tra_passenger_technology-share_new"], idx["LDV"], :
-    ]
-    df_mesure_5["part de marché 2035"] = market_shares_2035
-
-    df_mesure_5.drop("ICE-gas", inplace=True)
-    df_mesure_5.drop("FCEV", inplace=True)
-    df_mesure_5.drop("CEV", inplace=True)
-    df_mesure_5.drop("mt", inplace=True)
-
-    efficiency_2018 = (
-        df_mesure_5["efficiency 2018"] * df_mesure_5["part de marché 2018"]
-    ).sum()
-    efficiency_2035 = (
-        df_mesure_5["efficiency 2035"] * df_mesure_5["part de marché 2035"]
-    ).sum()
-    # print(f"Efficiency: 2018 :" + str(round(efficiency_2018, 3)) + " ; 2035: "+ str(round(efficiency_2035, 3)))
-
-    df_mesure_5["facteurs_CO2_2035"] = df_mesure_5["efficiency 2035"]
-    df_mesure_5["facteurs_CO2_2018"] = df_mesure_5["efficiency 2018"]
-
-    dm_carbon_intensity = DM_transport["constant"]
-    idx = dm_carbon_intensity.idx
-
-    df_mesure_5.loc["ICE-diesel", "facteurs_CO2_2035"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["ICE-diesel"]
-    ]
-    df_mesure_5.loc["ICE-diesel", "facteurs_CO2_2018"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["ICE-diesel"]
-    ]
-    df_mesure_5.loc["PHEV-diesel", "facteurs_CO2_2035"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["PHEV-diesel"]
-    ]
-    df_mesure_5.loc["PHEV-diesel", "facteurs_CO2_2018"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["PHEV-diesel"]
-    ]
-    df_mesure_5.loc["ICE-gasoline", "facteurs_CO2_2035"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["ICE-gasoline"]
-    ]
-    df_mesure_5.loc["ICE-gasoline", "facteurs_CO2_2018"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["ICE-gasoline"]
-    ]
-    df_mesure_5.loc["PHEV-gasoline", "facteurs_CO2_2035"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["PHEV-gasoline"]
-    ]
-    df_mesure_5.loc["PHEV-gasoline", "facteurs_CO2_2018"] *= dm_carbon_intensity.array[
-        0, idx["CO2"], idx["PHEV-gasoline"]
-    ]
-
-    dm_elec_intensity = DM_transport["fxa"]["emission-factor-electricity"]
-    idx = dm_elec_intensity.idx
-    electricite_2035_intensity = dm_elec_intensity.array[
-        idx["Vaud"], idx[2035], 0, idx["CO2"], 0
-    ]
-    df_mesure_5.loc["BEV", "facteurs_CO2_2035"] *= dm_elec_intensity.array[
-        idx["Vaud"], idx[2035], 0, idx["CO2"], 0
-    ]  # dm.array[0, idx['CO2'], idx['PHEV-gasoline']]
-    df_mesure_5.loc["BEV", "facteurs_CO2_2018"] *= dm_elec_intensity.array[
-        idx["Vaud"], idx[2035], 0, idx["CO2"], 0
-    ]
-
-    pd.set_option("display.max_columns", 10)
-
-    emissions_moyennes_2018 = (
-        df_mesure_5["facteurs_CO2_2018"] * df_mesure_5["part de marché 2018"]
-    ).sum()
-    emissions_moyennes_2035 = (
-        df_mesure_5["facteurs_CO2_2035"] * df_mesure_5["part de marché 2035"]
-    ).sum()
-
-    df_mesure_5.loc["Total", "facteurs_CO2_2018"] = emissions_moyennes_2018
-    df_mesure_5.loc["Total", "facteurs_CO2_2035"] = emissions_moyennes_2035
-    # df_mesure_5.to_excel('mesure_5_nv.xlsx', index=True)
 
     # ======================  EXPORTS FINAUX   ===========================
     # Load existing DM_transport

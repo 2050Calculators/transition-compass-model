@@ -6,8 +6,69 @@ import requests
 
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
+# WASTA editions change their column names (units added, spaces dropped): map them back
+# to the names of the 31.12.2023 edition by their start, after removing spaces.
+WASTA_COLUMNS = {
+    "ZE-Kanton": "ZE-Kanton",
+    "ZE-Status": "ZE-Status",
+    "WKA-Typ": "WKA-Typ",
+    "Max.LeistungabGenerator": "Max. Leistung ab Generator",
+    "Max.LeistungGenerator": "Max. Leistung ab Generator",
+    "Inst.Pumpenleistung": "Inst. Pumpenleistung",
+}
+# The 01.01.2026 edition gives the canton as initials, older ones as German names
+WASTA_CANTON_INITIALS = {
+    "AG": "Aargau",
+    "AI": "Appenzell I.Rh.",
+    "AR": "Appenzell A.Rh.",
+    "BE": "Bern",
+    "BL": "Basel-Landschaft",
+    "BS": "Basel-Stadt",
+    "FR": "Freiburg",
+    "GE": "Genf",
+    "GL": "Glarus",
+    "GR": "Graubünden",
+    "JU": "Jura",
+    "LU": "Luzern",
+    "NE": "Neuenburg",
+    "NW": "Nidwalden",
+    "OW": "Obwalden",
+    "SG": "St.Gallen",
+    "SH": "Schaffhausen",
+    "SO": "Solothurn",
+    "SZ": "Schwyz",
+    "TG": "Thurgau",
+    "TI": "Tessin",
+    "UR": "Uri",
+    "VD": "Waadt",
+    "VS": "Wallis",
+    "ZG": "Zug",
+    "ZH": "Zürich",
+}
+# The 01.01.2025 edition splits two types that the other editions don't have:
+# D (residual-flow plants, L before) and PS (pumped-storage, U before)
+WASTA_TYPES = {"D": "L", "PS": "U"}
+# The 01.01.2025 edition gives border plants their country instead of no canton.
+# Other editions leave the canton empty, so these plants are dropped.
+WASTA_FOREIGN = ["Austria", "Deutschland", "France"]
+
+
+def harmonise_wasta_edition(df):
+    rename = {}
+    for col in df.columns:
+        key = col.replace(" ", "")
+        for start, name in WASTA_COLUMNS.items():
+            if key.startswith(start):
+                rename[col] = name
+    df = df.rename(columns=rename)
+    df["WKA-Typ"] = df["WKA-Typ"].replace(WASTA_TYPES)
+    df["ZE-Kanton"] = df["ZE-Kanton"].replace(WASTA_CANTON_INITIALS)
+    df.loc[df["ZE-Kanton"].isin(WASTA_FOREIGN), "ZE-Kanton"] = np.nan
+    return df
+
 
 def extract_hydro_capacity_at_year(df, yr):
+    df = harmonise_wasta_edition(df)
     df.rename({"ZE-Kanton": "Country"}, axis=1, inplace=True)
     # Keep only active power-plants
     df = df.loc[df["ZE-Status"] == "im Normalbetrieb"]
@@ -124,44 +185,7 @@ def fill_missing_years_capacity_hydro(dm_capacity_hydro_ots, years_map, years_ot
     return dm_capacity_hydro_ots
 
 
-def adjust_based_on_nexuse(dm, dm_nexuse, years_ots):
-    dm.sort("Categories1")
-    dm_nexuse.sort("Categories1")
-    # Filter from Nexus-e the technologies in dm
-    dm_filter = dm_nexuse.filter(
-        {
-            "Country": ["Switzerland"],
-            "Years": years_ots,
-            "Variables": ["pow_capacity-Pmax"],
-            "Categories1": dm.col_labels["Categories1"],
-        }
-    )
-
-    # Join Nexus-e and dm (for Switzerland)
-    dm.rename_col("pow_capacity-Pmax", "pow_capacity-Pmax-old", dim="Variables")
-    dm_tmp = dm.filter({"Country": ["Switzerland"]})
-    dm_filter.append(dm_tmp, dim="Variables")
-
-    # Determine the ratio between Nexus-e data (Pmax) and our extracted data (Pmax-old)
-    dm_filter.operation(
-        "pow_capacity-Pmax", "/", "pow_capacity-Pmax-old", out_col="factor", unit="%"
-    )
-    dm_filter.array[dm_filter.array == 0] = np.nan
-    idx = dm_filter.idx
-    # Compute the average adjustment throughout the years
-    avg_factor = np.nanmean(
-        dm_filter.array[:, :, idx["factor"], :], axis=1, keepdims=True
-    )
-    # Multiply Pmax (old) by the avg adjustment to match Nexus-e
-    idx = dm.idx
-    dm.array[:, :, idx["pow_capacity-Pmax-old"], :] = (
-        dm.array[:, :, idx["pow_capacity-Pmax-old"], :] * avg_factor
-    )
-    dm.rename_col("pow_capacity-Pmax-old", "pow_capacity-Pmax", dim="Variables")
-    return dm
-
-
-def run(dm_capacity, years_ots):
+def run(years_ots):
     # Hydro-power
     # Source:  https://www.bfe.admin.ch/bfe/fr/home/approvisionnement/energies-renouvelables/force-hydraulique.html#kw-96906
     # 1991 - Statistik der Wasserkraftanlagen der Schweiz. Stand 1.1.1991
@@ -187,6 +211,10 @@ def run(dm_capacity, years_ots):
         2021: {"file_url": "nan", "local_filename": "data/hydro_power_2021.xlsx"},
         2022: {"file_url": "nan", "local_filename": "data/hydro_power_2022.xlsx"},
         2023: {"file_url": "nan", "local_filename": "data/hydro_power_2023.xlsx"},
+        # WASTA 01.01.2025 (state at 31.12.2024), BFE pubdb ID 11378
+        2024: {"file_url": "nan", "local_filename": "data/hydro_power_2024.xlsx"},
+        # WASTA 01.01.2026 (state at 31.12.2025), BFE pubdb ID 12597
+        2025: {"file_url": "nan", "local_filename": "data/hydro_power_2025.xlsx"},
     }
     dm_capacity_hydro_ots = extract_old_hydro_capacity_data(url_dict)
     # Create step function profile
@@ -201,10 +229,6 @@ def run(dm_capacity, years_ots):
     }
     dm_capacity_hydro_ots = fill_missing_years_capacity_hydro(
         dm_capacity_hydro_ots, years_map, years_ots
-    )
-
-    dm_capacity_hydro_ots = adjust_based_on_nexuse(
-        dm_capacity_hydro_ots, dm_capacity, years_ots
     )
 
     return dm_capacity_hydro_ots

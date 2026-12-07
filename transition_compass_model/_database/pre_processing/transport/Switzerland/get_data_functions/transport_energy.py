@@ -191,7 +191,7 @@ def get_public_transport_energy_consumption(dm_passenger_energy_all):
     Transports publics (trafic marchandises rail inclus) - séries chronologiques détaillées.
     Tableau T1: Inputs - consommation d'énergie, surface utilisée
     Returns:
-        pd.DataFrame: Dataframe with energy consumption for switzerland in TJ from 1990 to 2024
+        pd.DataFrame: Dataframe with energy consumption for switzerland in TJ, years_ots only
     """
     # get dir
     this_dir = os.path.dirname(os.path.abspath(__file__))
@@ -214,7 +214,6 @@ def get_public_transport_energy_consumption(dm_passenger_energy_all):
         df_T.drop(df.index[0], inplace=True)
         df_T.rename(columns={df_T.columns[0]: "Years"}, inplace=True)
         df_T["Country"] = "Switzerland"
-        df_T.drop(df_T[df_T["Years"] == 2025].index, inplace=True)
 
         return DataMatrix.create_from_df(df_T, num_cat=2)
 

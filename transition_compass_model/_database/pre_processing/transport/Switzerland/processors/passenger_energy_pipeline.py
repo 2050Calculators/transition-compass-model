@@ -5,7 +5,6 @@ import os
 
 import transition_compass_model._database.pre_processing.transport.Switzerland.get_data_functions.transport_energy as get_data
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     dm_add_missing_variables,
 )
 
@@ -80,5 +79,8 @@ def run(years_ots):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     run(years_ots)

@@ -3,7 +3,9 @@ import pickle
 
 import numpy as np
 
-from transition_compass_model.model.common.auxiliary_functions import create_years_list
+from transition_compass_model._database.pre_processing.params import (
+    years_ots,
+)
 
 
 def run(DM_input, years_ots, canton_name="Vaud"):
@@ -134,8 +136,6 @@ def run(DM_input, years_ots, canton_name="Vaud"):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
-
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     filepath = os.path.join(
         current_file_directory, "../data/datamatrix/industry_pre_processing.pickle"

@@ -45,8 +45,11 @@ _CH_BIOFUEL_BLEND = {
 }
 
 
-def _canton_pop_share(dm_pop, country_list, year=2023):
-    """Population share of each country relative to Switzerland in `year` (Switzerland = 1)."""
+def _canton_pop_share(dm_pop, country_list, year=None):
+    """Population share of each country relative to Switzerland in `year` (Switzerland = 1).
+    Default year: the last year of dm_pop (base year)."""
+    if year is None:
+        year = dm_pop.col_labels["Years"][-1]
     idx = dm_pop.idx
     pop_ch = dm_pop.array[idx["Switzerland"], idx[year], idx["lfs_population_total"]]
     return {
@@ -158,12 +161,6 @@ def run(DM_input, years_ots, years_fts, DM_aviation_ots, country_list, dm_pop):
         DM_transport_new["fxa"]["passenger_vkm-adj-factor"] = DM_input[
             "vkm_adj_factor"
         ].copy()
-
-    ####################################
-    ####    ELECTRICITY EMISSION   #####
-    ####################################
-    dm_elec = DM_input["emissions_electricity"].copy()
-    DM_transport_new["fxa"]["emission-factor-electricity"] = dm_elec
 
     ##############################
     ####    DEMAND PKM/CAP   #####
@@ -352,7 +349,14 @@ def run(DM_input, years_ots, years_fts, DM_aviation_ots, country_list, dm_pop):
         units={"tra_fuel-mix": "%"},
     )
     idx = dm_fuel_mix.idx
-    for yr, val in _CH_BIOFUEL_BLEND.items():
+    # Years after the last known blend (up to the base year) hold that value
+    # TODO: replace with real data for these years
+    last_yr = max(_CH_BIOFUEL_BLEND)
+    blend = dict(_CH_BIOFUEL_BLEND)
+    for yr in years_ots:
+        if yr > last_yr:
+            blend[yr] = _CH_BIOFUEL_BLEND[last_yr]
+    for yr, val in blend.items():
         if yr in idx:
             dm_fuel_mix.array[
                 idx["Switzerland"], idx[yr], 0, idx["biofuel"], idx["road"]

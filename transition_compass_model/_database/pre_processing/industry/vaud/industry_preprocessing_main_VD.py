@@ -7,14 +7,14 @@ from processors.industry_lever_waste_management import run as waste_management_r
 from processors.industry_ots_pickle import run as ots_pickle_run
 from scenarios.industry_fts_BAU_pickle import run as fts_bau_pickle_run
 
-from transition_compass_model._database.pre_processing.params import country_list
+from transition_compass_model._database.pre_processing.params import (
+    country_list,
+    years_fts,
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     load_pop,
 )
-
-years_ots = create_years_list(1990, 2023, 1)
-years_fts = create_years_list(2025, 2050, 5)
 
 canton_list = [c for c in country_list if c != "Switzerland"]
 

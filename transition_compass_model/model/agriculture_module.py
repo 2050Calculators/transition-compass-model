@@ -8,6 +8,7 @@ from transition_compass_model.model.agriculture import workflows as wkf
 from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.config_loader import load_lever_config
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
@@ -1432,7 +1433,9 @@ def agriculture_TPE_interface(
 # ----------------------------------------------------------------------------------------------------------------------
 # AGRICULTURE ----------------------------------------------------------------------------------------------------------
 # ----------------------------------------------------------------------------------------------------------------------
-def agriculture(lever_setting, years_setting, DM_input, interface=Interface()):
+def agriculture(
+    lever_setting, years_setting, DM_input, interface=Interface(), write_pickle=False
+):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     (
         DM_ots_fts,
@@ -1657,6 +1660,8 @@ def agriculture(lever_setting, years_setting, DM_input, interface=Interface()):
         years_setting,
     )
 
+    if write_pickle:
+        write_interface_pickles(interface, "agriculture")
     return results_run, KPI
 
 

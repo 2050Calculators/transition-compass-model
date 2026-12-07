@@ -74,7 +74,7 @@ def get_transport_demand_pkm(file_url, local_filename, years_ots):
     dm_latest = utils.df_fso_excel_to_dm(
         df_latest, header_row, names_map, var_name, unit, num_cat=1
     )
-    # The names change from 1990-2004 to 2005-2023
+    # The names change from the 1990-2004 sheet to the 2005-<last year> sheet
     names_map.pop("Autobus")
     names_map["Transport par bus"] = "bus"
     names_map.pop("Bicyclettes, y. c. vélos électriques lents")
@@ -87,11 +87,11 @@ def get_transport_demand_pkm(file_url, local_filename, years_ots):
     dm_earlier.append(dm_latest, dim="Years")
     dm = dm_earlier.copy()
 
-    # Fix 2023 is missing for various transport types
+    # Recent years can be missing ('…', read as 0) for some transport types
     ## Replace 0 with nan
     mask = dm.array == 0
     dm.array[mask] = np.nan
-    # Extrapolate for 2023 starting from 2020
+    # Fill them with a linear fit from 2020 to the last ots year
     years_gt_2020 = [y for y in years_ots if y >= 2020]
     dm_gt_2020 = dm.filter({"Years": years_gt_2020})
     linear_fitting(dm_gt_2020, years_gt_2020)
@@ -155,12 +155,12 @@ def get_transport_demand_vkm(file_url, local_filename, years_ots):
     dm_earlier.append(dm_latest, dim="Years")
     dm = dm_earlier.copy()
 
-    # Fix 2023 is missing for various transport types
+    # Recent years can be missing ('…', read as 0) for some transport types
     ## Replace 0 with nan
     mask = dm.array == 0
     dm.array[mask] = np.nan
 
-    # Extrapolate for 2023 starting from 2020
+    # Fill them with a linear fit from 2020 to the last ots year
     years_gt_2020 = [y for y in years_ots if y >= 2020]
     linear_fitting(dm, years_gt_2020, based_on=years_gt_2020)
 
