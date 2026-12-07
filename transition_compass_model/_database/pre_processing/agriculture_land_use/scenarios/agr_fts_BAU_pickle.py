@@ -4,6 +4,7 @@ import numpy as np
 
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
+    fill_years_to_baseyear,
     filter_country_and_load_data_from_pickles,
     init_years_lever,
     linear_fit_ratio,
@@ -100,18 +101,25 @@ def run(
     for key in DM_agriculture["ots"].keys():
         if isinstance(DM_agriculture["ots"][key], dict):
             for subkey in DM_agriculture["ots"][key].keys():
-                dm = DM_agriculture["ots"][key][subkey].copy()
+                # The pickle was built before the new base year: extend the ots
+                # to years_ots (the missing years hold the last known value
+                # unless a later year is known, then interpolate).
+                dm = fill_years_to_baseyear(
+                    DM_agriculture["ots"][key][subkey], years_ots[-1]
+                )
+                dm_ots = dm.filter({"Years": years_ots})
 
                 # 1 to 4
                 if subkey in list_norm:  # lever to stay in 0-1 range
                     linear_fit_ratio(
                         dm, years_fts, years_range=[years_ots[0], years_ots[-1]]
                     )
+                    dm_fts = dm.filter({"Years": years_fts})
 
                 elif subkey == "climate-smart-crop_losses":
                     # 2014-2023 mean losses factor, at least 1 (a linear trend
                     # went below 1, negative losses, for Swiss starchy roots)
-                    dm = mean_fts_level(
+                    dm_fts = mean_fts_level(
                         dm,
                         [y for y in years_ots if y >= YEARS_MEAN_FIRST],
                         years_fts,
@@ -124,19 +132,23 @@ def run(
                     dm.array[:, [idx[y] for y in years_fts], ...] = dm.array[
                         :, idx[years_ots[-1]], np.newaxis, ...
                     ]
+                    dm_fts = dm.filter({"Years": years_fts})
 
                 else:
                     linear_fitting(dm, years_fts, based_on=years_ots)
                     dm.array = np.where(dm.array < 0, 0, dm.array)
+                    dm_fts = dm.filter({"Years": years_fts})
+
+                DM_agriculture["ots"][key][subkey] = dm_ots
                 for lev in range(1, 5):
-                    DM_agriculture["fts"][key][subkey][lev] = dm.filter(
-                        {"Years": years_fts}
-                    )
+                    DM_agriculture["fts"][key][subkey][lev] = dm_fts
 
         else:
-            dm = DM_agriculture["ots"][key].copy()
+            dm = fill_years_to_baseyear(DM_agriculture["ots"][key], years_ots[-1])
+            dm_ots = dm.filter({"Years": years_ots})
+
             if key == "food-net-import":
-                dm = ssr_bau_fts(
+                dm_fts = ssr_bau_fts(
                     dm,
                     years_ots,
                     years_fts,
@@ -145,18 +157,33 @@ def run(
                 )
             else:
                 linear_fitting(dm, years_fts, based_on=years_ots)
-            if key == "food-net-import" and "Vaud" in dm.col_labels["Country"]:
-                idx = dm.idx
+                dm_fts = dm.filter({"Years": years_fts})
+            if key == "food-net-import" and "Vaud" in dm_fts.col_labels["Country"]:
+                idx = dm_fts.idx
                 # Ensure cereal production stays above 1 for Vaud
-                dm.array[idx["Vaud"], :, :, idx["crop-cereal"]] = np.where(
-                    dm.array[idx["Vaud"], :, :, idx["crop-cereal"]] < 1,
+                dm_fts.array[idx["Vaud"], :, :, idx["crop-cereal"]] = np.where(
+                    dm_fts.array[idx["Vaud"], :, :, idx["crop-cereal"]] < 1,
                     1,
-                    dm.array[idx["Vaud"], :, :, idx["crop-cereal"]],
+                    dm_fts.array[idx["Vaud"], :, :, idx["crop-cereal"]],
                 )
 
-            dm.array = np.where(dm.array < 0, 0, dm.array)
+            dm_fts.array = np.where(dm_fts.array < 0, 0, dm_fts.array)
+            DM_agriculture["ots"][key] = dm_ots
             for lev in range(1, 5):
-                DM_agriculture["fts"][key][lev] = dm.filter({"Years": years_fts})
+                DM_agriculture["fts"][key][lev] = dm_fts
+
+    # Drop forecast levers with no historical counterpart (left over from an
+    # older pickle, e.g. climate-smart-crop/processing-net-import, whose years
+    # still start at the old base year).
+    for key in list(DM_agriculture["fts"].keys()):
+        if key not in DM_agriculture["ots"]:
+            DM_agriculture["fts"].pop(key)
+        elif isinstance(DM_agriculture["ots"][key], dict) and isinstance(
+            DM_agriculture["fts"][key], dict
+        ):
+            for subkey in list(DM_agriculture["fts"][key].keys()):
+                if subkey not in DM_agriculture["ots"][key]:
+                    DM_agriculture["fts"][key].pop(subkey)
 
     ##### SAVE FILE #########
     this_dir = os.path.dirname(os.path.abspath(__file__))

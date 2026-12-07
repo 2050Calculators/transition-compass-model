@@ -16,6 +16,7 @@ from transition_compass_model._database.pre_processing.params import (
 )
 from transition_compass_model.model.common.auxiliary_functions import (
     add_dummy_country_to_DM,
+    fill_years_to_baseyear,
     filter_DM,
     linear_fitting,
     linear_fitting_ots_db,
@@ -8330,16 +8331,20 @@ def database_from_csv_to_datamatrix(
         DM_agriculture_old = pickle.load(handle)
 
     for key in DM_agriculture_old["fxa"].keys():
-        if 2024 not in DM_agriculture_old["fxa"][key].col_labels["Years"]:
-            DM_agriculture_old["fxa"][key].add(
-                np.nan, dim="Years", col_label=[2024], dummy=True
-            )
+        dm_fxa = DM_agriculture_old["fxa"][key]
+        # The pickle was built before the new base year: extend the years up to
+        # years_ots[-1] (missing years interpolate between the known ones, or
+        # hold the last known value).
+        if "Years" in dm_fxa.col_labels and all(
+            isinstance(y, (int, np.integer)) for y in dm_fxa.col_labels["Years"]
+        ):
+            dm_fxa = fill_years_to_baseyear(dm_fxa, years_ots[-1])
         if "cal_" in key:
-            DM_agriculture_old["fxa"][key].filter({"Years": years_ots})
+            dm_fxa = dm_fxa.filter({"Years": years_ots})
         else:
-            dm = DM_agriculture_old["fxa"][key].copy()
-            DM_agriculture_old["fxa"][key] = linear_fitting(dm, years_all)
-            DM_agriculture_old["fxa"][key].filter({"Years": years_ots + years_all})
+            dm_fxa = linear_fitting(dm_fxa, years_all)
+            dm_fxa = dm_fxa.filter({"Years": years_all})
+        DM_agriculture_old["fxa"][key] = dm_fxa
 
     dm = DM_agriculture_old["fxa"]["lus_land_total-area"]
     if "lus_land_total-area" in dm.col_labels["Variables"]:
@@ -10050,6 +10055,10 @@ df_fbs = df_fbs.pivot_table(
 
 year_has_fbs = df_fbs.notna().any(axis=1).to_numpy()
 
+# kcal per t of the FBS items (do not reuse the cdm_kcal filtered to the
+# livestock categories above)
+cdm_kcal_fbs = DM_agriculture["constant"]["cdm_kcal-per-t"].copy()
+
 
 def fbs_kcal(element, item, cat):
     # [kt] => [kcal]; years without FBS data are NaN (extrapolated below)
@@ -10058,7 +10067,7 @@ def fbs_kcal(element, item, cat):
     else:
         values = df_fbs[(element, item)].fillna(0.0).to_numpy()
     values = np.where(year_has_fbs, values, np.nan)
-    return values * 1000.0 * cdm_kcal["cp_kcal-per-t", cat]
+    return values * 1000.0 * cdm_kcal_fbs["cp_kcal-per-t", cat]
 
 
 cdm_const = DM_agriculture["constant"]
