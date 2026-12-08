@@ -140,6 +140,7 @@ def run(
                     dm.array = np.where(dm.array < 0, 0, dm.array)
                     dm_fts = dm.filter({"Years": years_fts})
 
+                dm_ots.array = np.where(dm_ots.array < 0, 0, dm_ots.array)
                 DM_agriculture["ots"][key][subkey] = dm_ots
                 for lev in range(1, 5):
                     DM_agriculture["fts"][key][subkey][lev] = dm_fts
@@ -169,9 +170,11 @@ def run(
                 )
 
             dm_fts.array = np.where(dm_fts.array < 0, 0, dm_fts.array)
-            DM_agriculture["ots"][key] = dm_ots
             for lev in range(1, 5):
                 DM_agriculture["fts"][key][lev] = dm_fts
+
+            dm_ots.array = np.where(dm_ots.array < 0, 0, dm_ots.array)
+            DM_agriculture["ots"][key] = dm_ots
 
     # Drop forecast levers with no historical counterpart (left over from an
     # older pickle, e.g. climate-smart-crop/processing-net-import, whose years
