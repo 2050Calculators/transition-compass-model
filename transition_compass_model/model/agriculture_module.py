@@ -17,7 +17,7 @@ from transition_compass_model.model.common.interface_class import Interface
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     lever_setting = load_lever_config()
     return years_setting, lever_setting
 
@@ -1666,7 +1666,7 @@ def agriculture(
 
 
 def agriculture_local_run():
-    country_list = ["Switzerland", "Vaud", "Fribourg"]
+    country_list = ["Switzerland"]
     DM_input = filter_country_and_load_data_from_pickles(
         country_list=country_list, modules_list="agriculture"
     )

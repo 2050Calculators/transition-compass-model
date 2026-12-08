@@ -120,6 +120,17 @@ def fbs_losses_kt(file_losses):
     )
 
 
+def uniformise_old_and_new_faostat_data(df):
+    """
+    In faostat data some columns changed name between the old and the new version. This function uniformise the names
+    """
+    # In old data the columns is named Frshwater fish while in more recent it is Freshwater and diadromous fish we mereg it as one
+    df.replace("Freshwater and Diadromous Fish", "Freshwater Fish", inplace=True)
+    df.replace("Aquatic Animals", "Fish, Seafood", inplace=True)
+    df.replace("Aquatic Animals, Other", "Aquatic Animals, Others", inplace=True)
+    return df
+
+
 def diet_processing(list_countries, file):
     # ----------------------------------------------------------------------------------------------------------------------
     # CONSUMER DIET Part 1 - including food waste
@@ -292,13 +303,14 @@ def diet_processing(list_countries, file):
 
         df_diet.to_csv(file, index=False)
 
+    df_diet = uniformise_old_and_new_faostat_data(df_diet)
     # Filter to only have meat, fish, sugar, sweet, veg, fruits (the rest goes to share for further pre-processing)
     list_consumers_diet = [
         "Fruits - Excluding Wine",
         "Vegetables",
         "Demersal Fish",
-        "Freshwater and Diadromous Fish",
-        "Aquatic Animals, Other",
+        "Freshwater Fish",
+        "Aquatic Animals, Others",
         "Pelagic Fish",
         "Sugar (Raw Equivalent)",
         "Sweeteners, Other",
@@ -307,7 +319,7 @@ def diet_processing(list_countries, file):
         "Pigmeat",
         "Poultry Meat",
         "Mutton & Goat Meat",
-        "Fish, Seafood",
+        "Fish, Seafood",  # fish seafood
     ]
     pattern_consumers_diet = "|".join(re.escape(item) for item in list_consumers_diet)
     list_share = [
@@ -351,21 +363,6 @@ def diet_processing(list_countries, file):
     pivot_df_share = df_share.pivot_table(
         index=["Area", "Year", "Item"], columns="Element", values="Value"
     ).reset_index()
-
-    # Note : this is now done after converting unit from kt to kcal
-    """# Creating a column with the Grand Total kcal/cap/day
-    # Step 1: Extract Grand Total for each Year and Area
-    grand_totals = pivot_df_share[pivot_df_share['Item'] == 'Grand Total'][
-        ['Area', 'Year', 'Food']]
-    grand_totals.rename(columns={'Food': 'Grand Total'}, inplace=True)
-    # Step 2: Merge the Grand Total back into the original DataFrame
-    pivot_df_share = pivot_df_share.merge(grand_totals, on=['Area', 'Year'], how='left')
-    # Step 3: Drop rows where Item is 'Grand Total'
-    pivot_df_share = pivot_df_share[pivot_df_share['Item'] != 'Grand Total']
-
-    # Divide the consumption by the total kcal to obtain the share
-    #pivot_df_share['value'] = pivot_df_share['Food'] / pivot_df_share['Grand Total']
-    """
 
     pivot_df_share["value"] = pivot_df_share["Food"]  # Test with Paola 28.05.2025'
 
@@ -1047,6 +1044,8 @@ def self_sufficiency_processing(years_ots, list_countries, file_dict):
     # Filtering to keep wanted columns
     columns_to_filter = ["Area", "Element", "Item", "Year", "Value"]
     df_ssr = df_ssr[columns_to_filter]
+
+    df_ssr = uniformise_old_and_new_faostat_data(df_ssr)
     # Molasses is a co-product of the sugar beet crush, not a sweetener
     df_ssr = remove_molasses_from_sweeteners(df_ssr, df_ssr_2010_2021_molasse_cake)
     df_ssr_feed = df_ssr_feed[columns_to_filter]
@@ -5970,19 +5969,11 @@ def lifestyle_calibration(list_countries):
     pivot_df_diet_2010_2022 = df_diet_2010_2022.pivot_table(
         index=["Area", "Year", "Item"], columns="Element", values="Value"
     ).reset_index()
-    # Merge the DataFrames on 'Area' and 'Year'
-    # merged_df = pd.merge(
-    #    pivot_df_diet_1990_2013,
-    #    pivot_df_population_1990_2013[['Area', 'Year', 'Total Population - Both sexes']],  # Only keep the needed columns
-    #    on=['Area', 'Year']
-    # )
-
-    # Multiplying population [capita] with food supply [kcal/capita/day] to have food supply [kcal] (per year implicitely)
-    # merged_df['Food supply (kcal)'] = 365.25 * 1000 * merged_df['Total Population - Both sexes'] * merged_df['Food']
-    # merged_df = merged_df[['Area', 'Year', 'Item', 'Food supply (kcal)']]
 
     # Concatenating all the years together
     pivot_df_diet = pd.concat([pivot_df_diet_1990_2013, pivot_df_diet_2010_2022])
+
+    pivot_df_diet = uniformise_old_and_new_faostat_data(pivot_df_diet)
     # pivot_df_diet = pd.concat([merged_df, pivot_df_diet_2010_2022])
 
     # Unit conversion [million kcal] => [kcal] (based on the definitions in FAOSTAT, even though it's written kcal)
@@ -7318,6 +7309,7 @@ def feed_calibration(list_countries):
         # Unit conversion [t] => [kt]
         df_feed_molasses["Value"] = df_feed_molasses["Value"] / 1000
 
+        df_feed = uniformise_old_and_new_faostat_data(df_feed)
         # Concatenating
         df_feed = pd.concat([df_feed, df_feed_molasses])
         df_feed = pd.concat([df_feed, df_feed_cake])
@@ -7335,20 +7327,6 @@ def feed_calibration(list_countries):
         pivot_df_feed["Feed"] = 1000 * pivot_df_feed["Feed"]
 
         # Univ conversion [kt] => [kcal]
-        # Read excel
-        """df_kcal_t = pd.read_excel(
-            'dictionaries/kcal_to_t.xlsx',
-            sheet_name='kcal_per_100g')
-        df_kcal_t = df_kcal_t[['Item', 'kcal per t']]
-        # Merge
-        merged_df = pd.merge(
-            df_kcal_t,
-            pivot_df_feed,
-        )
-        # Operation
-        merged_df['Feed [kcal]'] = 1000 * merged_df['Feed'] * merged_df['kcal per t']
-        pivot_df_feed = merged_df[['Area', 'Year', 'Item', 'Feed [kcal]']]
-        pivot_df_feed = pivot_df_feed.copy()"""
 
         # Adding meat products with 0 everywhere (no meat used as feed from FAOSTAT)
         duplicated_rows = pivot_df_feed[
@@ -7563,7 +7541,7 @@ def cropland_calibration(list_countries):
             "Cereals, primary + (Total)",
             "Fibre Crops, Fibre Equivalent + (Total)",
             "Fruit Primary + (Total)",
-            "Citrus Fruit, Total + (Total)",
+            "Citrus Fruit, Total + (Total)",  # FIXME : it is actually not called
             "Oilcrops, Oil Equivalent + (Total)",
             "Pulses, Total + (Total)",
             "Rice",
@@ -7633,6 +7611,7 @@ def cropland_calibration(list_countries):
     list_filter = ["Area", "Item", "Year", "Value"]
     df_cropland_1990_2022 = df_cropland_1990_2022[list_filter]
 
+    df_cropland_1990_2022.replace("Citrus Fruit, Total", "Citrus Fruit", inplace=True)
     # Prepend "Cropland" to each value in the 'Item' column
     df_cropland_1990_2022["Item"] = df_cropland_1990_2022["Item"].apply(
         lambda x: f"Cropland {x}"
@@ -8656,10 +8635,6 @@ def database_from_csv_to_datamatrix(
     # Error:  column['crop-cereal', 'crop-fruit', 'crop-oilcrop', 'crop-processed-cake', 'crop-processed-molasse', 'crop-processed-sugar', 'crop-processed-voil', 'crop-pulse', 'crop-rice', 'crop-starch', 'crop-sugarcrop', 'crop-veg', 'fish', 'liv-meat-meal']
     # do not match ['crop-cereal', 'crop-fruit', 'crop-oilcrop', 'crop-processed-cake', 'crop-processed-molasse', 'crop-processed-sugar', 'crop-processed-voil', 'crop-pulse', 'crop-rice', 'crop-starch', 'crop-sugarcrop', 'crop-veg', 'fish', 'liv-meat-meal']
     # dm_cal_feed
-    dm_cal_feed.add(np.nan, dim="Categories1", col_label="crop-fruit", dummy=True)
-    dm_cal_feed.add(
-        np.nan, dim="Categories1", col_label="crop-processed-voil", dummy=True
-    )
     DM_agriculture_old["fxa"]["cal_agr_demand_feed"] = dm_cal_feed
 
     # Data - Fixed assumptions - Calibration factors - Crop production without beverages
@@ -9062,6 +9037,8 @@ def database_from_csv_to_datamatrix(
     return
 
 
+################################# MAIN ##################################
+
 # CalculationTree RUNNING LEVERS PRE-PROCESSING -----------------------------------------------------------------------------------------------
 
 years_all = years_ots + years_fts
@@ -9070,38 +9047,11 @@ if not os.path.exists("data/faostat"):
     os.makedirs("data/faostat")
 
 df_feed_lsu_pathwaycalc = feed_processing_lca()
-list_countries = ["Switzerland"]
-# list_countries = [
-#     "Austria",
-#     "Belgium",
-#     "Bulgaria",
-#     "Croatia",
-#     "Cyprus",
-#     "Czechia",
-#     "Denmark",
-#     "Estonia",
-#     "Finland",
-#     "France",
-#     "Germany",
-#     "Greece",
-#     "Hungary",
-#     "Ireland",
-#     "Italy",
-#     "Latvia",
-#     "Lithuania",
-#     "Luxembourg",
-#     "Malta",
-#     "Netherlands (Kingdom of the)",
-#     "Poland",
-#     "Portugal",
-#     "Romania",
-#     "Slovakia",
-#     "Slovenia",
-#     "Spain",
-#     "Sweden",
-#     "Switzerland",
-#     "United Kingdom of Great Britain and Northern Ireland",
-# ]
+list_countries = [
+    "Switzerland",
+    "France",
+    "Germany",
+]
 
 file = "data/faostat/diet.csv"
 df_diet_pathwaycalc, df_diet = diet_processing(list_countries, file)
@@ -9127,7 +9077,7 @@ df_land_use_fao_calibration, df_cropland_density, df_agri_land = land_calibratio
 file_dict = {
     "losses": "data/faostat/losses.csv",
     "yield": "data/faostat/yield.csv",
-    "cropland": "data/faostat/cropand.csv",
+    "cropland": "data/faostat/cropland.csv",
     "urea": "data/faostat/urea.csv",
     "land": "data/faostat/land.csv",
     "nitro": "data/faostat/nitro.csv",

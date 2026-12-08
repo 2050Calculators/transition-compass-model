@@ -87,6 +87,9 @@ def get_losses(path_losses, list_countries):
             "2019",
             "2020",
             "2021",
+            "2022",
+            "2023",
+            "2024",
         ]
         my_years = [faostat.get_par(code, "year")[y] for y in list_years]
 

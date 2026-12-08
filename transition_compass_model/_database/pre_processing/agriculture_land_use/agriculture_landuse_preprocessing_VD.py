@@ -1,3 +1,4 @@
+import math
 import os
 import pickle
 
@@ -8,16 +9,39 @@ from scenarios.agr_fts_BAU_pickle import run as run_bau_fts
 from transition_compass_model._database.pre_processing.api_routines_CH import (
     get_data_api_CH,
 )
-from transition_compass_model._database.pre_processing.params import country_list
+from transition_compass_model._database.pre_processing.params import (
+    country_list,
+    years_fts,
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     add_dummy_country_to_DM,
     check_filtering_size,
-    create_years_list,
     filter_DM,
     linear_fitting,
     my_pickle_dump,
+    rename_cantons,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
+
+
+def _canton_batches(filtering, canton_list, max_cantons=5, max_cells=5000):
+    """Split ``canton_list`` into batches that stay under PxWeb's download limit.
+
+    A PxWeb query aggregates the whole table regardless of how many cantons are
+    selected, so one request for several cantons costs about the same as one request
+    for a single canton. Downloading canton by canton therefore multiplies both the
+    run time and the number of calls that can hit the server's HTTP 429 rate limit.
+    Batches are kept small because very large selections make PxWeb slow or error.
+    """
+    cells_per_canton = math.prod(
+        len(value) if not isinstance(value, str) else 1
+        for key, value in filtering.items()
+        if key != "Canton"
+    )
+    batch_size = max(1, min(max_cantons, max_cells // max(cells_per_canton, 1)))
+    for start in range(0, len(canton_list), batch_size):
+        yield canton_list[start : start + batch_size]
 
 
 def get_livestock_all(table_id, file, years_ots):
@@ -30,35 +54,39 @@ def get_livestock_all(table_id, file, years_ots):
     except OSError:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
 
-        # The table is too big to be downloaded at once
-        for i, canton in enumerate(["Vaud", "Fribourg / Freiburg", "Schwyz"]):
-            filtering = {
-                "Unité d'observation": [
-                    "Cheptel - Bovins",
-                    "Cheptel - Equidés",
-                    "Cheptel - Moutons",
-                    "Cheptel - Chèvres",
-                    "Cheptel - Porcs",
-                    "Cheptel - Volailles",
-                    "Cheptel - Autres animaux",
-                ],
-                "Canton": [canton],
-                "Zone de production agricole": ["Zone de production agricole - total"],
-                "Classe de taille": ["Classe de taille - total"],
-                "Système d'exploitation": ["Système d'exploitation - total"],
-                "Forme d'exploitation": ["Forme d'exploitation - total"],
-                "Année": structure["Année"],
-            }
+        canton_list = structure["Canton"].copy()
+        canton_list.remove("Suisse")
+        # A single request for every canton is too big, so download them in batches.
+        filtering = {
+            "Unité d'observation": [
+                "Cheptel - Bovins",
+                "Cheptel - Equidés",
+                "Cheptel - Moutons",
+                "Cheptel - Chèvres",
+                "Cheptel - Porcs",
+                "Cheptel - Volailles",
+                "Cheptel - Autres animaux",
+            ],
+            "Canton": canton_list,
+            "Zone de production agricole": ["Zone de production agricole - total"],
+            "Classe de taille": ["Classe de taille - total"],
+            "Système d'exploitation": ["Système d'exploitation - total"],
+            "Forme d'exploitation": ["Forme d'exploitation - total"],
+            "Année": structure["Année"],
+        }
+
+        mapping_dim = {
+            "Country": "Canton",
+            "Years": "Année",
+            "Variables": "Zone de production agricole",
+            "Categories1": "Unité d'observation",
+        }
+
+        for i, canton_batch in enumerate(_canton_batches(filtering, canton_list)):
+            filtering["Canton"] = canton_batch
 
             # check that the number of combinations is not too big to download at once
             check_filtering_size(filtering)
-
-            mapping_dim = {
-                "Country": "Canton",
-                "Years": "Année",
-                "Variables": "Zone de production agricole",
-                "Categories1": "Unité d'observation",
-            }
 
             # Extract new fleet
             dm_canton = get_data_api_CH(
@@ -88,7 +116,7 @@ def get_livestock_all(table_id, file, years_ots):
             else:
                 dm.append(dm_canton.copy(), dim="Country")
 
-        dm.rename_col_regex("Fribourg / Freiburg", "Fribourg", dim="Country")
+        rename_cantons(dm)
 
         current_file_directory = os.path.dirname(os.path.abspath(__file__))
         f = os.path.join(current_file_directory, file)
@@ -109,6 +137,9 @@ def get_livestock_dairy_egg(table_id, file, years_ots):
             )
     except OSError:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
+
+        canton_list = structure["Canton"].copy()
+        canton_list.remove("Suisse")
         # The table is too big to be downloaded at once
         filtering = {
             "Unité d'observation": [
@@ -117,7 +148,7 @@ def get_livestock_dairy_egg(table_id, file, years_ots):
                 "Cheptel - Chèvres laitières",
                 "Cheptel - Poules de ponte et d'élevage",
             ],
-            "Canton": ["Vaud", "Fribourg / Freiburg", "Schwyz"],
+            "Canton": canton_list,
             "Zone de production agricole": ["Zone de production agricole - total"],
             "Système d'exploitation": ["Système d'exploitation - total"],
             "Forme d'exploitation": ["Forme d'exploitation - total"],
@@ -134,21 +165,36 @@ def get_livestock_dairy_egg(table_id, file, years_ots):
             "Categories1": "Unité d'observation",
         }
 
-        # Extract new fleet
-        dm = get_data_api_CH(
-            table_id,
-            mode="extract",
-            filter=filtering,
-            mapping_dims=mapping_dim,
-            units=["animals"],
-            language="fr",
-        )
+        for i, canton_batch in enumerate(_canton_batches(filtering, canton_list)):
+            filtering["Canton"] = canton_batch
+
+            # check that the number of combinations is not too big to download at once
+            check_filtering_size(filtering)
+
+            # Extract new fleet
+            dm_canton = get_data_api_CH(
+                table_id,
+                mode="extract",
+                filter=filtering,
+                mapping_dims=mapping_dim,
+                units=["animals"],
+                language="fr",
+            )
+
+            dm_canton.sort("Years")
+            dm_canton.filter({"Years": years_ots}, inplace=True)
+            if i == 0:
+                dm = dm_canton.copy()
+            else:
+                dm.append(dm_canton.copy(), dim="Country")
+
         dm.rename_col(
             "Zone de production agricole - total",
             "agr_livestock-dairy-egg",
             "Variables",
         )
         dm.rename_col_regex("Cheptel - ", "", dim="Categories1")
+        # rename columns
         dict_cat = {
             "bovine": ["Vaches laitières"],
             "sheep": ["Brebis laitières"],
@@ -156,14 +202,17 @@ def get_livestock_dairy_egg(table_id, file, years_ots):
             "poultry": ["Poules de ponte et d'élevage"],
         }
         dm.groupby(dict_cat, dim="Categories1", inplace=True)
+
+        rename_cantons(dm)
+
         dm.sort("Years")
         dm.filter({"Years": years_ots}, inplace=True)
-        dm.rename_col_regex("Fribourg / Freiburg", "Fribourg", dim="Country")
-
+        # save dm
         current_file_directory = os.path.dirname(os.path.abspath(__file__))
         f = os.path.join(current_file_directory, file)
         with open(f, "wb") as handle:
             pickle.dump(dm, handle, protocol=pickle.HIGHEST_PROTOCOL)
+
     dm.filter({"Years": years_ots, "Country": cantons_list}, inplace=True)
     dm.array[dm.array == 0] = np.nan
     dm = linear_fitting(dm, years_ots)
@@ -224,28 +273,31 @@ def get_crop_prod(table_id, file, years_ots):
             )
     except OSError:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
-        # The table is too big to be downloaded at once
 
-        cantons_to_call = ["Vaud", "Fribourg / Freiburg", "Schwyz"]
-        for i, canton in enumerate(cantons_to_call):
-            filtering = {
-                "Unité d'observation": structure["Unité d'observation"],
-                "Canton": [canton],
-                "Zone de production agricole": ["Zone de production agricole - total"],
-                "Système d'exploitation": ["Système d'exploitation - total"],
-                "Forme d'exploitation": ["Forme d'exploitation - total"],
-                "Année": structure["Année"],
-            }
+        canton_list = structure["Canton"].copy()
+        canton_list.remove("Suisse")
+        filtering = {
+            "Unité d'observation": structure["Unité d'observation"],
+            "Canton": canton_list,
+            "Zone de production agricole": ["Zone de production agricole - total"],
+            "Système d'exploitation": ["Système d'exploitation - total"],
+            "Forme d'exploitation": ["Forme d'exploitation - total"],
+            "Année": structure["Année"],
+        }
+
+        mapping_dim = {
+            "Country": "Canton",
+            "Years": "Année",
+            "Variables": "Zone de production agricole",
+            "Categories1": "Unité d'observation",
+        }
+
+        for i, canton_batch in enumerate(_canton_batches(filtering, canton_list)):
+            filtering["Canton"] = canton_batch
 
             # check that the number of combinations is not too big to download at once
             check_filtering_size(filtering)
 
-            mapping_dim = {
-                "Country": "Canton",
-                "Years": "Année",
-                "Variables": "Zone de production agricole",
-                "Categories1": "Unité d'observation",
-            }
             dm_canton = get_data_api_CH(
                 table_id,
                 mode="extract",
@@ -259,13 +311,13 @@ def get_crop_prod(table_id, file, years_ots):
             )
             dm_canton.rename_col_regex("SAU - ", "", dim="Categories1")
             dm_canton.rename_col_regex(" (en ha)", "", dim="Categories1")
+
             if i == 0:
                 dm = dm_canton.copy()
             else:
                 dm.append(dm_canton.copy(), dim="Country")
 
-        dm.rename_col_regex("Fribourg / Freiburg", "Fribourg", dim="Country")
-
+        rename_cantons(dm)
         cat_map = {
             "crop-cereal": [
                 "Blé",
@@ -524,9 +576,6 @@ def extract_variables_to_file():
 
     return
 
-
-years_ots = create_years_list(1990, 2023, 1)
-years_fts = create_years_list(2025, 2050, 5)
 
 cantons_list = [canton for canton in country_list if canton != "Switzerland"]
 # Population
@@ -1209,8 +1258,8 @@ dm_input_co2.append(dm_input, dim="Categories1")
 dm_cal_co2 = dm_input_co2.copy()
 
 ### Cal Input (with FXA)
-linear_fitting(dm_input_co2, list(range(1973, 2023)))
-dm_input_co2.drop("Years", [1974])
+linear_fitting(dm_input_co2, years_ots)
+
 dm_cal_co2.change_unit(
     "cal_agr_input-use_emissions-CO2", old_unit="ktCO2", new_unit="kt", factor=1
 )
