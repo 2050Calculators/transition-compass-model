@@ -231,4 +231,4 @@ if __name__ == "__main__":
     with open(file, "rb") as handle:
         DM_buildings = pickle.load(handle)
 
-    run(DM_buildings)
+    run(DM_buildings, lev=4)

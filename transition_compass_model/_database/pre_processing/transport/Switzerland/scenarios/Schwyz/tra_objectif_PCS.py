@@ -9,7 +9,7 @@ from transition_compass_model.model.common.auxiliary_functions import (
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
 
-def electric_transport_schwyz(DM_transport: DataMatrix):
+def electric_transport_schwyz(DM_transport: DataMatrix, lev):
     # DM_transport["fts"][lever_name][2]
     dm_new_tech_share_2 = DM_transport["fts"]["passenger_technology-share_new"][
         2
@@ -65,7 +65,7 @@ def electric_transport_schwyz(DM_transport: DataMatrix):
     )
     dm_new_tech_share_2.fill_nans("Years")
 
-    DM_transport["fts"]["passenger_technology-share_new"][2] = (
+    DM_transport["fts"]["passenger_technology-share_new"][lev] = (
         dm_new_tech_share_2.copy()
     )
     return DM_transport
@@ -81,7 +81,7 @@ def run(DM_transport: dict, lev=2):
     """
 
     ## Implement the modal share for Vaud
-    DM_transport = electric_transport_schwyz(DM_transport)
+    DM_transport = electric_transport_schwyz(DM_transport, lev)
 
     ##### Save pickle #########
     this_dir = os.path.dirname(os.path.abspath(__file__))
