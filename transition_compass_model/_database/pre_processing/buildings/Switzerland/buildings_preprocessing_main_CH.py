@@ -115,7 +115,7 @@ DM_buildings = fts_Vaud_DLS_run(DM_buildings, lev=4)
 print("Compile Scenario technosolution  - Vaud - level 4")
 DM_buildings = fts_techno_run(DM_buildings, lev=4)
 
-DM_buildings = fts_schwyz_run(DM_buildings, lev=2)
+DM_buildings = fts_schwyz_run(DM_buildings, lev=4)
 
 
 print("Compile Scenario interpolation  - all scenarios")
