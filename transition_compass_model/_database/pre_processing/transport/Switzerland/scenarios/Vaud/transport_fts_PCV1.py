@@ -351,7 +351,7 @@ def run(DM_transport, country_list, years_ots, years_fts):
     # Other countries: flat at their base-year demand.
     dm_pkm_1 = DM_transport["fts"]["pkm"][1].copy()
     idx_fts = dm_pkm_1.idx
-    dm_pkm_1.array[...] = np.nan
+    dm_pkm_1.array[idx_fts["Vaud"], ...] = np.nan
     dm_pkm_1.array[idx_fts["Vaud"], idx_fts[2030], 0] = max(
         demande_transport_2019, demande_transport_base
     )
