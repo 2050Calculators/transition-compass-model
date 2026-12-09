@@ -1,0 +1,273 @@
+# Display texts for scripts/programme_batiments_analysis.py, one table per language.
+# Placeholders: {focus} focus canton, {ch} Switzerland, {y0}-{y1} all years,
+# {r0}-{r1} years averaged in the ranking bar charts.
+# Only what appears in the report lives here; DataMatrix labels stay in the script.
+
+# =============================================================================
+[fr]
+html_title = "Programme Bâtiments – {focus}"
+h1 = "Programme Bâtiments : rénovations subventionnées, focus sur {focus}"
+intro = """Versements effectués chaque année {y0}–{y1} (les engagements ne sont pas \
+utilisés, pour ne pas compter un projet deux fois). Lignes grises : autres cantons \
+(survoler pour voir le nom). Bleu : {focus}. Noir : {ch}. Cliquer sur une entrée de la \
+légende pour la masquer."""
+others = "Autres cantons"
+average = "Moyenne {r0}–{r1}"
+buildings_word = "bâtiments"
+classes_word = "classes"
+# Plotly number format: decimal separator then thousands separator
+separators = ".,"
+
+ax_pct_bld = "% des bâtiments"
+ax_bld = "Bâtiments"
+ax_m2_element = "m² d'élément"
+ax_pct_area = "% de la surface isolée"
+ax_chf_inh = "CHF par habitant"
+ax_mchf = "Millions de CHF"
+ax_chf_bld = "CHF par bâtiment"
+ax_chf_m2 = "CHF par m²"
+ax_chf_kw = "CHF par kW"
+
+s1_head = "1. Bâtiments rénovés"
+s1_text = """Bâtiments ayant reçu une subvention pour l'isolation thermique (M-01) ou une \
+rénovation du bâtiment entier (M-10 à M-13), en % de tous les bâtiments de ce type. Les \
+bonus (M-14, M-15) ne sont pas comptés : ils s'ajoutent à une autre mesure. Seuls les \
+travaux subventionnés sont comptés : c'est donc une borne inférieure du taux de \
+rénovation."""
+f_rate_sfh = "Maisons individuelles rénovées avec subvention, % du parc par année"
+f_rate_mfh = "Immeubles collectifs rénovés avec subvention, % du parc par année"
+f_ins_count = "{focus} : bâtiments subventionnés pour l'isolation thermique (M-01), par année"
+
+s2_head = "2. Ce qui est isolé"
+s2_text = """Surface d'éléments de construction isolée avec subvention (m² de toiture, de \
+façade ou d'autres éléments : sols contre terre, murs contre locaux non chauffés et, dans \
+les anciens versements, fenêtres). Une part de façade plus élevée indique en général une \
+rénovation plus profonde qu'une isolation de toiture seule."""
+f_area = "{focus} : surface d'éléments isolée par année"
+f_facade = "Part des façades dans la surface d'éléments isolée"
+
+s3_head = "3. Rénovations du bâtiment entier"
+s3_text = """Rénovations subventionnées selon le résultat sur l'ensemble du bâtiment : gain \
+de 2 à 6 classes CECB (M-10) ou de classes de besoins de chaleur (M-11), ou rénovation \
+complète Minergie (M-12) ou CECB (M-13). Les nombres cantonaux étant faibles, la \
+répartition par gain de classes est montrée en total 2017–2025."""
+f_whole = "{focus} : rénovations du bâtiment entier par année (tous types de bâtiments)"
+f_gain = """Rénovations du bâtiment entier selon le nombre de classes gagnées (M-10 et \
+M-11, tous types de bâtiments, total 2017–2025)"""
+ax_gain = "% des bâtiments avec gain de classes"
+
+s4_head = "4. Systèmes de chauffage"
+s4_text = """Nouveaux systèmes de chauffage installés avec subvention dans les maisons \
+individuelles et les immeubles collectifs, en % de tous les bâtiments de ces deux types. \
+Les capteurs solaires thermiques s'ajoutent en général au chauffage principal."""
+f_hp = "Pompes à chaleur (air/eau M-05 + sol/eau M-06), % des bâtiments d'habitation par année"
+f_wood = "Chauffages au bois (M-02 à M-04), % des bâtiments d'habitation par année"
+f_dh = "Raccordements à un réseau de chaleur (M-07), % des bâtiments d'habitation par année"
+f_solar = "Capteurs solaires thermiques (M-08), % des bâtiments d'habitation par année"
+f_heat_count = "{focus} : chauffages subventionnés par année (tous types de bâtiments)"
+f_heat_kw = "{focus} : puissance de chauffage installée par année (tous types de bâtiments)"
+
+s5_head = "5. Montants versés"
+s5_text = """Subventions versées dans l'année (fonds fédéraux et cantonaux ensemble), selon \
+le tableau par canton de chaque rapport. Le montant par habitant utilise la population à \
+la fin de l'année précédente, telle que donnée dans le rapport."""
+f_chf_inh = "Subventions versées par habitant et par année"
+f_chf_domain = "{focus} : subventions versées par année, par domaine de mesures"
+f_chf_bld = """{focus} : subventions versées par année, par type de bâtiment (sans réseaux \
+de chaleur ni mesures indirectes)"""
+
+s6_head = "6. Subvention par unité"
+s6_text = """Subvention moyenne : CHF versés divisés par le nombre de bâtiments, les m² \
+d'élément isolé ou les kW de pompes à chaleur versés la même année. Les petits cantons \
+ont peu de cas par année, leurs moyennes varient donc fortement ; survoler une ligne pour \
+voir de quel canton il s'agit."""
+f_unit_ins_bld = "Isolation thermique (M-01) : subvention moyenne par bâtiment"
+f_unit_ins_m2 = "Isolation thermique (M-01) : subvention moyenne par m² d'élément isolé"
+f_unit_hp_bld = "Pompes à chaleur (M-05, M-06) : subvention moyenne par bâtiment"
+f_unit_hp_kw = "Pompes à chaleur (M-05, M-06) : subvention moyenne par kW de puissance thermique"
+f_unit_whole_bld = "Rénovation du bâtiment entier (M-10 à M-13) : subvention moyenne par bâtiment"
+
+[fr.bld]
+sfh = "Maisons individuelles"
+mfh = "Immeubles collectifs"
+nonres = "Bâtiments non résidentiels"
+
+[fr.measures]
+insulation = "Isolation thermique (M-01)"
+wood-log = "Chauffage à bûches / pellets (M-02)"
+wood-auto = "Chauffage à bois automatique (M-03, M-04)"
+hp-air-water = "Pompe à chaleur air/eau (M-05)"
+hp-ground = "Pompe à chaleur sol/eau (M-06)"
+dh-connection = "Raccordement à un réseau de chaleur (M-07)"
+solar-thermal = "Capteurs solaires thermiques (M-08)"
+ventilation = "Ventilation (M-09)"
+cecb-class-gain = "Gain de classes CECB (M-10)"
+heat-demand-gain = "Gain de classes, besoins de chaleur (M-11)"
+minergie = "Rénovation complète Minergie (M-12)"
+cecb-complete = "Rénovation complète CECB (M-13)"
+bonus = "Bonus (M-14, M-15)"
+new-construction = "Nouvelle construction (M-16, M-17)"
+
+[fr.elements]
+roof = "Toitures"
+facade = "Façades"
+other = "Autres éléments"
+
+[fr.domains]
+insulation = "Isolation thermique"
+heating-systems = "Installations techniques (chauffage)"
+whole-building = "Rénovation du système (bâtiment entier)"
+new-construction = "Nouvelle construction"
+dh-networks = "Réseaux de chaleur"
+indirect = "Mesures indirectes (conseil, CECB, ...)"
+
+# Canton names that differ from params.country_list
+[fr.cantons]
+"Aargau" = "Argovie"
+"Appenzell Ausserrhoden" = "Appenzell Rhodes-Extérieures"
+"Appenzell Innerrhoden" = "Appenzell Rhodes-Intérieures"
+"Basel Landschaft" = "Bâle-Campagne"
+"Basel Stadt" = "Bâle-Ville"
+"Bern" = "Berne"
+"Geneva" = "Genève"
+"Glarus" = "Glaris"
+"Graubünden" = "Grisons"
+"Nidwalden" = "Nidwald"
+"Obwalden" = "Obwald"
+"Schaffhausen" = "Schaffhouse"
+"Solothurn" = "Soleure"
+"St. Gallen" = "Saint-Gall"
+"Thurgau" = "Thurgovie"
+"Ticino" = "Tessin"
+"Zug" = "Zoug"
+"Switzerland" = "Suisse"
+
+# =============================================================================
+[de]
+html_title = "Das Gebäudeprogramm – {focus}"
+h1 = "Das Gebäudeprogramm: geförderte Sanierungen, Fokus {focus}"
+intro = """Auszahlungen in jedem Jahr {y0}–{y1} (Verpflichtungen werden nicht verwendet, \
+um ein Projekt nicht doppelt zu zählen). Graue Linien: übrige Kantone (mit der Maus \
+darüberfahren für den Namen). Blau: {focus}. Schwarz: {ch}. Ein Klick auf einen \
+Legendeneintrag blendet ihn aus."""
+others = "Übrige Kantone"
+average = "Durchschnitt {r0}–{r1}"
+buildings_word = "Gebäude"
+classes_word = "Klassen"
+separators = ".'"
+
+ax_pct_bld = "% der Gebäude"
+ax_bld = "Gebäude"
+ax_m2_element = "m² Bauteil"
+ax_pct_area = "% der gedämmten Fläche"
+ax_chf_inh = "CHF pro Einwohner"
+ax_mchf = "Mio. CHF"
+ax_chf_bld = "CHF pro Gebäude"
+ax_chf_m2 = "CHF pro m²"
+ax_chf_kw = "CHF pro kW"
+
+s1_head = "1. Sanierte Gebäude"
+s1_text = """Gebäude mit einem Förderbeitrag für die Wärmedämmung (M-01) oder eine \
+Systemsanierung des ganzen Gebäudes (M-10 bis M-13), in % aller Gebäude dieses Typs. \
+Boni (M-14, M-15) werden nicht gezählt: Sie kommen zu einer anderen Massnahme hinzu. Es \
+werden nur geförderte Arbeiten gezählt; die Werte sind daher eine Untergrenze der \
+Sanierungsrate."""
+f_rate_sfh = "Mit Förderbeitrag sanierte Einfamilienhäuser, % des Bestands pro Jahr"
+f_rate_mfh = "Mit Förderbeitrag sanierte Mehrfamilienhäuser, % des Bestands pro Jahr"
+f_ins_count = "{focus}: Gebäude mit Förderbeitrag für Wärmedämmung (M-01), pro Jahr"
+
+s2_head = "2. Was gedämmt wird"
+s2_text = """Mit Förderbeitrag gedämmte Bauteilfläche (m² Dach, Fassade oder übrige \
+Bauteile: Böden gegen Erdreich, Wände gegen unbeheizte Räume und, bei älteren \
+Auszahlungen, Fenster). Ein höherer Fassadenanteil bedeutet meist eine tiefere Sanierung \
+als eine reine Dachdämmung."""
+f_area = "{focus}: gedämmte Bauteilfläche pro Jahr"
+f_facade = "Fassadenanteil an der gedämmten Bauteilfläche"
+
+s3_head = "3. Systemsanierungen (ganzes Gebäude)"
+s3_text = """Sanierungen, die nach dem Ergebnis für das ganze Gebäude gefördert werden: \
+Verbesserung um 2 bis 6 GEAK-Klassen (M-10) oder Heizwärmebedarf-Klassen (M-11), oder \
+Gesamtsanierung nach Minergie (M-12) oder GEAK (M-13). Da die kantonalen Zahlen klein \
+sind, wird die Verteilung nach Klassenverbesserung als Summe 2017–2025 gezeigt."""
+f_whole = "{focus}: Systemsanierungen pro Jahr (alle Gebäudetypen)"
+f_gain = """Systemsanierungen nach Anzahl gewonnener Klassen (M-10 und M-11, alle \
+Gebäudetypen, Summe 2017–2025)"""
+ax_gain = "% der Gebäude mit Klassenverbesserung"
+
+s4_head = "4. Heizsysteme"
+s4_text = """Mit Förderbeitrag installierte neue Heizsysteme in Einfamilien- und \
+Mehrfamilienhäusern, in % aller Gebäude dieser beiden Typen. Thermische Solaranlagen \
+ergänzen meist die Hauptheizung."""
+f_hp = "Wärmepumpen (Luft/Wasser M-05 + Erdwärme M-06), % der Wohngebäude pro Jahr"
+f_wood = "Holzfeuerungen (M-02 bis M-04), % der Wohngebäude pro Jahr"
+f_dh = "Anschlüsse an ein Wärmenetz (M-07), % der Wohngebäude pro Jahr"
+f_solar = "Thermische Solaranlagen (M-08), % der Wohngebäude pro Jahr"
+f_heat_count = "{focus}: geförderte Heizsysteme pro Jahr (alle Gebäudetypen)"
+f_heat_kw = "{focus}: installierte Heizleistung pro Jahr (alle Gebäudetypen)"
+
+s5_head = "5. Ausbezahlte Förderbeiträge"
+s5_text = """Im Jahr ausbezahlte Förderbeiträge (Bundes- und Kantonsmittel zusammen), \
+gemäss der Tabelle pro Kanton in jedem Bericht. Der Betrag pro Einwohner verwendet die \
+Bevölkerung am Ende des Vorjahres, wie im Bericht angegeben."""
+f_chf_inh = "Ausbezahlte Förderbeiträge pro Einwohner und Jahr"
+f_chf_domain = "{focus}: ausbezahlte Förderbeiträge pro Jahr, nach Massnahmenbereich"
+f_chf_bld = """{focus}: ausbezahlte Förderbeiträge pro Jahr, nach Gebäudetyp (ohne \
+Wärmenetze und indirekte Massnahmen)"""
+
+s6_head = "6. Förderbeitrag pro Einheit"
+s6_text = """Durchschnittlicher Förderbeitrag: ausbezahlte CHF geteilt durch die Anzahl \
+Gebäude, die m² gedämmte Bauteilfläche oder die kW Wärmepumpenleistung, die im selben \
+Jahr ausbezahlt wurden. Kleine Kantone haben wenige Fälle pro Jahr, ihre Durchschnitte \
+schwanken daher stark; mit der Maus über eine Linie fahren, um den Kanton zu sehen."""
+f_unit_ins_bld = "Wärmedämmung (M-01): durchschnittlicher Förderbeitrag pro Gebäude"
+f_unit_ins_m2 = "Wärmedämmung (M-01): durchschnittlicher Förderbeitrag pro m² gedämmte Bauteilfläche"
+f_unit_hp_bld = "Wärmepumpen (M-05, M-06): durchschnittlicher Förderbeitrag pro Gebäude"
+f_unit_hp_kw = "Wärmepumpen (M-05, M-06): durchschnittlicher Förderbeitrag pro kW thermische Leistung"
+f_unit_whole_bld = "Systemsanierung (M-10 bis M-13): durchschnittlicher Förderbeitrag pro Gebäude"
+
+[de.bld]
+sfh = "Einfamilienhäuser"
+mfh = "Mehrfamilienhäuser"
+nonres = "Nichtwohnbauten"
+
+[de.measures]
+insulation = "Wärmedämmung (M-01)"
+wood-log = "Stückholz-/Pelletfeuerung (M-02)"
+wood-auto = "Automatische Holzfeuerung (M-03, M-04)"
+hp-air-water = "Luft/Wasser-Wärmepumpe (M-05)"
+hp-ground = "Erdwärmepumpe (M-06)"
+dh-connection = "Anschluss an ein Wärmenetz (M-07)"
+solar-thermal = "Thermische Solaranlage (M-08)"
+ventilation = "Lüftung (M-09)"
+cecb-class-gain = "Verbesserung GEAK-Klasse (M-10)"
+heat-demand-gain = "Verbesserung Heizwärmebedarf-Klasse (M-11)"
+minergie = "Gesamtsanierung Minergie (M-12)"
+cecb-complete = "Gesamtsanierung GEAK (M-13)"
+bonus = "Bonus (M-14, M-15)"
+new-construction = "Neubau (M-16, M-17)"
+
+[de.elements]
+roof = "Dächer"
+facade = "Fassaden"
+other = "Übrige Bauteile"
+
+[de.domains]
+insulation = "Wärmedämmung"
+heating-systems = "Haustechnik (Heizung)"
+whole-building = "Systemsanierung (ganzes Gebäude)"
+new-construction = "Neubau"
+dh-networks = "Zentrale Wärmeversorgung (Wärmenetze)"
+indirect = "Indirekte Massnahmen (Beratung, GEAK, ...)"
+
+[de.cantons]
+"Basel Landschaft" = "Basel-Landschaft"
+"Basel Stadt" = "Basel-Stadt"
+"Fribourg" = "Freiburg"
+"Geneva" = "Genf"
+"Lucerne" = "Luzern"
+"Neuchâtel" = "Neuenburg"
+"Ticino" = "Tessin"
+"Valais" = "Wallis"
+"Vaud" = "Waadt"
+"Zurich" = "Zürich"
+"Switzerland" = "Schweiz"
