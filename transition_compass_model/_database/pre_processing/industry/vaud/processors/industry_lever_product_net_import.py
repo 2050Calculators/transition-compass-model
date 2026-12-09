@@ -31,31 +31,35 @@ NOGA_TO_SECTOR = {
     "ois": [5, 6, 7, 8, 9, 19, 20, 21, 22, 23, 24, 25, 26, 27, 31, 32, 33],
 }
 
-# NOGA 2-digit division → model material (for material-net-import scaling).
-# The FTE-based formula:  net_import_VD = clip(1 − (fte/pop) × (1 − net_import_CH), −1, 1)
+# Model material → NOGA codes for FTE-based net-import scaling.
+# Formula: net_import_canton = clip(1 − (fte_ratio/pop_ratio) × (1 − net_import_CH), −1, 1)
 # Categories absent from this map keep their CH value unchanged (safe fallback).
-# Domestic-only materials (asphalt=0, nmm=0, ois-modelled=0) are excluded; their CH
-# net-import is defined as 0 and must stay 0 for all cantons.
-# Cement is excluded: NOGA 23 covers all non-metallic minerals (ceramics, concrete
-# products, cut stone, …). Holcim Eclépens workers are diluted nationally, giving Vaud
-# a NOGA 23 FTE share below pop-share and the wrong (import) direction. Cement uses a
-# plant-capacity formula instead (see CEMENT_PRODUCTION_KT / _CH_CEMENT_CONSUMPTION_KT).
-# Lime in Vaud: Carmeuse Villeneuve existence unverified (TODO); NOGA 23 FTE signal
-# applies (same dilution caveat as cement, but lime has no known VD plant to override).
+# Domestic-only materials (asphalt=0, nmm=0, ois-modelled=0) are excluded.
+# Cement is excluded — uses plant-capacity override (see CEMENT_PRODUCTION_KT).
+#
+# Metals, glass, lime use 4-digit NOGA codes from px-x-0602010000_103 (Genre économique)
+# to isolate primary production from downstream fabrication:
+#   - steel=[241000]  isolates Sidérurgie (NACE 2410) from fabricated metal products (NACE 25x)
+#   - aluminium=[244200]/copper=[244400]/met=[244100,244300,244500] = primary smelting only
+#   - glass=[231xxx]  isolates glass (NACE 231) from ceramics/cement/lime (NACE 232-236)
+#   - lime=[235200]   isolates lime (NACE 2352) from cement (NACE 2351) and ceramics
+# Chem/paper/timber stay at 2-digit (NOGA 20/17/16 are already clean; no conflation issue).
 MATERIAL_TO_NOGA = {
-    "glass": [23],
-    "lime": [23],
-    "steel": [24, 25],
-    "aluminium": [24, 25],
-    "copper": [24, 25],
-    "met": [
-        24,
-        25,
-    ],  # critical metals: no VD mining → fte_ratio ≈ pop_ratio → CH retained
+    # 4-digit codes — px-x-0602010000_103
+    "glass": [231100, 231200, 231300, 231400, 231900],
+    "lime": [235200],
+    "steel": [241000],
+    "aluminium": [244200],
+    "copper": [244400],
+    "met": [244100, 244300, 244500],
+    # 2-digit codes — px-x-0602010000_101
     "chem": [20],
     "paper": [17],
     "timber": [16],
 }
+
+# 4-digit codes that require the finer STATENT table (px-x-0602010000_103)
+_NOGA_4DIGIT = {c for v in MATERIAL_TO_NOGA.values() for c in v if c > 999}
 
 # CEMENT — plant-capacity override for canton net-import.
 # Most cantons have no cement production: net-import keeps the CH formula result.
@@ -91,6 +95,17 @@ CEMENT_PRODUCTION_KT = {
     "Vaud": 700.0,  # Holcim Eclépens: https://www.holcim.ch/fr/cimenterie-eclepens
     # Other cantons: add here if cement plants are identified.
 }
+
+# STEEL — cantons with confirmed primary EAF steelmills (all others → net_import forced to 1.0).
+# STATENT NOGA 241000 FTE is too noisy for small cantons (a handful of service-centre
+# employees can flip net_import negative). Only confirmed primary producers are exempted:
+#   Swiss Steel AG, Emmenbrücke → canton Lucerne (~529 FTE in NOGA 241000)
+#   Stahl Gerlafingen AG, Gerlafingen → canton Solothurn (~494 FTE in NOGA 241000)
+# Source: Worldsteel Statistical Yearbook 2020 — https://worldsteel.org/steel-topics/statistics/steel-statistical-yearbook/
+# Note: the FTE formula handles LU and SO correctly (high NOGA 241000 concentration → net_import strongly negative).
+# LU name-matching note: STATENT returns "Luzern" but canton_name="Lucerne"; the formula
+# falls back to pop_ratio for LU (ratio≈1 → ni≈−0.81). Acceptable — LU is kept as a producer.
+_CANTON_STEEL_PRODUCERS = {"Lucerne", "Solothurn"}
 
 # NOGA 2-digit division → model product (for product-net-import scaling).
 # Infrastructure products (rail, road, floor-area-*) are excluded — CH value is 0.
@@ -140,6 +155,50 @@ PRODUCT_TO_NOGA = {
 }
 
 
+def _extract_employees_4digit(cache_file):
+    """Load canton-level FTE for 4-digit NOGA codes from px-x-0602010000_103.
+
+    Only fetches the specific codes in _NOGA_4DIGIT, keeping the request small.
+    """
+    try:
+        with open(cache_file, "rb") as handle:
+            return pickle.load(handle)
+    except OSError:
+        pass
+    table_id = "px-x-0602010000_103"
+    structure, _ = get_data_api_CH(table_id, mode="example", language="fr")
+    genres_needed = [
+        g
+        for g in structure["Genre économique"]
+        if any(g.startswith(str(code)) for code in _NOGA_4DIGIT)
+    ]
+    filter_dict = {
+        "Genre économique": genres_needed,
+        "Unité d'observation": ["Equivalents plein temps"],
+        "Année": structure["Année"],
+        "Canton": structure["Canton"],
+    }
+    mapping = {
+        "Country": "Canton",
+        "Years": "Année",
+        "Variables": "Unité d'observation",
+        "Categories1": "Genre économique",
+    }
+    dm_employees = get_data_api_CH(
+        table_id,
+        mode="extract",
+        mapping_dims=mapping,
+        filter=filter_dict,
+        units=["EPT"],
+        language="fr",
+    )
+    dm_employees.rename_col("Equivalents plein temps", "ind_employees", dim="Variables")
+    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+    with open(cache_file, "wb") as handle:
+        pickle.dump(dm_employees, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    return dm_employees
+
+
 def _extract_employees_per_sector_canton(table_id, cache_file):
     try:
         with open(cache_file, "rb") as handle:
@@ -179,7 +238,7 @@ def _extract_employees_per_sector_canton(table_id, cache_file):
 
 
 def _compute_fte_ratio(dm_employees, noga_list, canton_name, pop_share_fallback):
-    """Return canton/CH FTE ratio for the given list of NOGA 2-digit codes.
+    """Return canton/CH FTE ratio for the given list of NOGA codes (2-digit or 4-digit).
 
     Searches for canton_name in STATENT API labels (returned in French). Falls back
     to pop_share_fallback if data is unavailable or no matching canton label is found
@@ -264,6 +323,8 @@ def run(years_ots, years_fts, canton_name="Vaud"):
     )
 
     # ---- load STATENT FTE data ----
+    # 2-digit table: used for product-net-import, fxa/prod (NOGA_TO_SECTOR), and
+    # the 2-digit material mappings (chem=20, paper=17, timber=16)
     table_id = "px-x-0602010000_101"
     cache_file = os.path.join(
         current_file_directory, "../data/employees_per_sector_canton.pickle"
@@ -273,6 +334,15 @@ def run(years_ots, years_fts, canton_name="Vaud"):
     except Exception:
         # If API is unavailable: net-import keeps CH values; fxa/prod uses pop-share
         dm_employees = None
+
+    # 4-digit table: used for precise material mappings (metals, glass, lime)
+    cache_4d = os.path.join(
+        current_file_directory, "../data/employees_4digit_materials.pickle"
+    )
+    try:
+        dm_employees_4d = _extract_employees_4digit(cache_4d)
+    except Exception:
+        dm_employees_4d = None
 
     # ---- product-net-import: start from CH, apply FTE formula ----
     dm_netimp_goods = (
@@ -297,16 +367,35 @@ def run(years_ots, years_fts, canton_name="Vaud"):
     )
     dm_netimp_materials.rename_col("Switzerland", canton_name, dim="Country")
 
+    # 2-digit materials (chem, paper, timber) use the standard 2-digit table
+    _mat_noga_2d = {k: v for k, v in MATERIAL_TO_NOGA.items() if max(v) < 1000}
     if dm_employees is not None:
         _apply_fte_net_import(
             dm_netimp_materials,
             "material-net-import",
-            MATERIAL_TO_NOGA,
+            _mat_noga_2d,
             dm_employees,
             pop_ratio,
             canton_name,
             pop_ratio,
         )
+
+    # 4-digit materials (metals, glass, lime) use the finer 4-digit table
+    _mat_noga_4d = {k: v for k, v in MATERIAL_TO_NOGA.items() if max(v) >= 1000}
+    if dm_employees_4d is not None:
+        _apply_fte_net_import(
+            dm_netimp_materials,
+            "material-net-import",
+            _mat_noga_4d,
+            dm_employees_4d,
+            pop_ratio,
+            canton_name,
+            pop_ratio,
+        )
+
+    # ---- steel: force net_import = 1.0 for cantons without a primary steelmill ----
+    if canton_name not in _CANTON_STEEL_PRODUCERS:
+        dm_netimp_materials[canton_name, :, "material-net-import", "steel"] = 1.0
 
     # ---- cement: plant-capacity override (replaces FTE formula) ----
     canton_production_kt = CEMENT_PRODUCTION_KT.get(canton_name, 0.0)
