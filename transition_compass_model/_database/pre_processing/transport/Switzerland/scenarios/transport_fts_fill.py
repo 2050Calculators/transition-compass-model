@@ -37,7 +37,9 @@ def interpolate_between_2_levers(DM_transport, lever_name, lev_list=[2, 4]):
     return DM_transport
 
 
-def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter):
+def interpolate_between_1_4_filtered(
+    DM_transport, lever_name, country_to_filters: list
+):
     """When values is not defined for every countries we need to interpolate only on some countries.
     This function will take the values for lever 1 and 4 and interpolate for lever 2 and 3 only for the country_to_filter.
     The other countries will keep their original values.
@@ -48,7 +50,7 @@ def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter
             DM_transport, lever_name, lev_number=lev_number
         )
         dic_dm_freight_fts[lev_number] = dic_dm_freight_fts[lev_number].filter(
-            {"Country": [country_to_filter]}
+            {"Country": country_to_filters}
         )
 
     dm_transport_lev_2 = midpoint(dic_dm_freight_fts[1], dic_dm_freight_fts[4], 0.25)
@@ -58,12 +60,15 @@ def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter
     # their own index is always 0 and would point to the first country of the full matrix
     idx_transport_lev_2 = DM_transport["fts"][lever_name][2].idx
     idx_transport_lev_3 = DM_transport["fts"][lever_name][3].idx
-    DM_transport["fts"][lever_name][2].array[
-        idx_transport_lev_2[country_to_filter], ...
-    ] = dm_transport_lev_2.array
-    DM_transport["fts"][lever_name][3].array[
-        idx_transport_lev_3[country_to_filter], ...
-    ] = dm_transport_lev_3.array
+
+    idx_countries = [idx_transport_lev_2[c] for c in country_to_filters]
+
+    DM_transport["fts"][lever_name][2].array[idx_countries, ...] = (
+        dm_transport_lev_2.array
+    )
+    DM_transport["fts"][lever_name][3].array[idx_countries, ...] = (
+        dm_transport_lev_3.array
+    )
 
     return DM_transport
 
@@ -340,7 +345,9 @@ def run(DM_transport: dict, country_list: list, years_ots: list, years_fts: list
     DM_transport = interpolate_between_1_4(DM_transport, "passenger_utilization-rate")
 
     #### Passenger distance ###
-    DM_transport = interpolate_between_1_4_filtered(DM_transport, "pkm", "Switzerland")
+    list_to_filter = country_list.copy()
+    list_to_filter.remove("Vaud")
+    DM_transport = interpolate_between_1_4_filtered(DM_transport, "pkm", list_to_filter)
 
     ##### Save pickle #########
     this_dir = os.path.dirname(os.path.abspath(__file__))
