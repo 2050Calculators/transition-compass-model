@@ -181,16 +181,61 @@ def run(years_ots: list, years_fts: list):
     dm_avi_cap.units["tra"] = "pkm/cap"
     dm_avi_cap.rename_col("tra", "tra_pkm-cap", "Variables")
 
-    # split between ots and fts (same trend for all 4 levels — BAU only)
+    # L1: BAU continuation (2000-2019 linear trend)
+    dm_avi_fts_level1 = dm_avi_cap.filter({"Years": years_fts})
+
+    # L4: -2%/yr demand reduction from 2023 (follows CH model approach as theoretical limit)
+    # Published scenarios still show growth: ITF 2023 High Ambition (demand management,
+    # carbon pricing) +65% vs 2019 by 2050 https://doi.org/10.1787/5f8c2f74-en;
+    # EUROCONTROL Aviation Outlook 2050 Low scenario ~+22% vs 2023 by 2050
+    # https://www.eurocontrol.int/sites/default/files/2022-04/eurocontrol-aviation-outlook-2050-main-report.pdf
+    idx_a = dm_avi_cap.idx
+    val_2023 = dm_avi_cap.array[idx_a["EU27"], idx_a[2023], :, :].copy()
+    dm_avi_level4 = dm_avi_cap.copy()
+    idx_4 = dm_avi_level4.idx
+    for y in range(2030, 2055, 5):
+        dm_avi_level4.array[idx_4["EU27"], idx_4[y], :, :] = np.nan
+    dm_avi_level4.array[idx_4["EU27"], idx_4[2050], :, :] = val_2023 * (1 - 0.02) ** (
+        2050 - 2023
+    )
+    dm_avi_level4 = linear_fitting(dm_avi_level4, years_fts, min_t0=0, min_tb=0)
+    dm_avi_fts_level4 = dm_avi_level4.filter({"Years": years_fts})
+
+    # L2/L3: default interpolation between L1 and L4 at 2050
+    idx_1 = dm_avi_fts_level1.idx
+    idx_4f = dm_avi_fts_level4.idx
+    val_l1 = dm_avi_fts_level1.array[idx_1["EU27"], idx_1[2050], :, :].copy()
+    val_l4 = dm_avi_fts_level4.array[idx_4f["EU27"], idx_4f[2050], :, :].copy()
+
+    dm_avi_level2 = dm_avi_cap.copy()
+    idx_2 = dm_avi_level2.idx
+    for y in range(2030, 2055, 5):
+        dm_avi_level2.array[idx_2["EU27"], idx_2[y], :, :] = np.nan
+    dm_avi_level2.array[idx_2["EU27"], idx_2[2050], :, :] = (
+        val_l1 + (val_l4 - val_l1) / 3
+    )
+    dm_avi_level2 = linear_fitting(dm_avi_level2, years_fts, min_t0=0, min_tb=0)
+    dm_avi_fts_level2 = dm_avi_level2.filter({"Years": years_fts})
+
+    dm_avi_level3 = dm_avi_cap.copy()
+    idx_3 = dm_avi_level3.idx
+    for y in range(2030, 2055, 5):
+        dm_avi_level3.array[idx_3["EU27"], idx_3[y], :, :] = np.nan
+    dm_avi_level3.array[idx_3["EU27"], idx_3[2050], :, :] = (
+        val_l1 + 2 * (val_l4 - val_l1) / 3
+    )
+    dm_avi_level3 = linear_fitting(dm_avi_level3, years_fts, min_t0=0, min_tb=0)
+    dm_avi_fts_level3 = dm_avi_level3.filter({"Years": years_fts})
+
     DM_avi = {
         "ots": {"passenger_aviation-pkm": []},
         "fts": {"passenger_aviation-pkm": dict()},
     }
     DM_avi["ots"]["passenger_aviation-pkm"] = dm_avi_cap.filter({"Years": years_ots})
-    for i in range(1, 4 + 1):
-        DM_avi["fts"]["passenger_aviation-pkm"][i] = dm_avi_cap.filter(
-            {"Years": years_fts}
-        )
+    DM_avi["fts"]["passenger_aviation-pkm"][1] = dm_avi_fts_level1
+    DM_avi["fts"]["passenger_aviation-pkm"][2] = dm_avi_fts_level2
+    DM_avi["fts"]["passenger_aviation-pkm"][3] = dm_avi_fts_level3
+    DM_avi["fts"]["passenger_aviation-pkm"][4] = dm_avi_fts_level4
 
     result = (dm_avi, DM_avi)
     os.makedirs(os.path.dirname(_CACHE_PATH), exist_ok=True)
