@@ -413,9 +413,6 @@ def compare_series_plot(
     return fig
 
 
-import numpy as np
-
-
 def compare_series_statistics(serie1, serie2):
     # Calculate the difference
     diff = serie1 - serie2
@@ -441,14 +438,14 @@ def schwyz_run():
     country = "Schwyz"
     tpe, tech = run_model(country)
     # --- Emissions by mode model ----------------------------------------------------
-    YEARS_SCHWYZ_BILAN = [y for y in range(2010, 2024)] + [2025]
+    YEARS_SCHWYZ_BILAN = [y for y in range(2010, 2026)]
     m_by_mode, m_by_kind, m_by_kind_by_mode, aviation_local = model_emissions(tpe)
     m_by_mode = m_by_mode.loc[YEARS_SCHWYZ_BILAN, :]
     m_by_mode["total"] = m_by_mode.sum(axis=1)
     serie_schwyz = schwyz_tra_values().astype(float)
     serie_schwyz.index = serie_schwyz.index.astype(int)
 
-    m_by_mode.loc[2024, "total"] = np.nan
+    # m_by_mode.loc[2024, "total"] = np.nan
     m_by_mode.sort_index(inplace=True)
     compare_series_plot(
         x=serie_schwyz.index,
@@ -525,5 +522,5 @@ def vaud_run():
 
 if __name__ == "__main__":
     # fribourg_run()
-    # schwyz_run()
-    vaud_run()
+    schwyz_run()
+    # vaud_run()
