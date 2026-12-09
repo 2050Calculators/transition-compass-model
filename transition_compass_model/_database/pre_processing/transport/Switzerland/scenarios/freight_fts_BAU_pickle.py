@@ -89,9 +89,9 @@ def _zerob_tech_shares_road(years_fts):
     years_ep = [int(v) for v in header[4:] if isinstance(v, (int, float))]
     n_ep = len(years_ep)
 
-    hgv_hdvh = {t: np.zeros(n_ep) for t in set(_HDVH_SEG.values())}
-    hgv_hdvm = {t: np.zeros(n_ep) for t in set(_HDVM_SEG.values())}
-    lcv_hdvl = {t: np.zeros(n_ep) for t in set(_HDVL_SEG.values())}
+    hgv_hdvh = {t: np.zeros(n_ep) for t in sorted(set(_HDVH_SEG.values()))}
+    hgv_hdvm = {t: np.zeros(n_ep) for t in sorted(set(_HDVM_SEG.values()))}
+    lcv_hdvl = {t: np.zeros(n_ep) for t in sorted(set(_HDVL_SEG.values()))}
 
     for r in data_rows:
         cat, seg = r[1], r[2]
