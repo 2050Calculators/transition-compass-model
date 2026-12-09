@@ -4,6 +4,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import Vaud.read_data as read_data
 from plotly.subplots import make_subplots
+from plots import compare_series_plot, compare_series_statistics
 from Vaud.plots import from_unit_to_other_unit_and_total, plot_comparaison
 
 from transition_compass_model.model.climate_module import climate
@@ -19,7 +20,7 @@ from transition_compass_model.model.transport_module import wkf as transport_wkf
 COLOR_MODEL = "#2a78d6"
 COLOR_OFFICIAL = "#eb6834"
 
-YEARS_SETTING = [1990, 2023, 2025, 2050, 5]
+YEARS_SETTING = [1990, 2025, 2030, 2050, 5]
 # --- Model --------------------------------------------------------------------
 MODEL_MODE_TO_FOEN = {
     ("passenger", "LDV"): "LDV",
@@ -367,71 +368,6 @@ def schwyz_tra_values():
     df_tot = df_bld_tot.sum(axis=0)
 
     return df_tot.iloc[1:,].rename("total")
-
-
-import plotly.express as px
-
-
-def compare_series_plot(
-    x,
-    series1,
-    series2,
-    name1="Series 1",
-    name2="Series 2",
-    title="Comparison of two series",
-):
-    colors = {name1: COLOR_MODEL, name2: COLOR_OFFICIAL}
-
-    df = pd.DataFrame(
-        {
-            "X": list(x) * 2,
-            "Value": list(series1) + list(series2),
-            "Series": [name1] * len(series1) + [name2] * len(series2),
-        }
-    )
-
-    fig = px.line(
-        df,
-        x="X",
-        y="Value",
-        color="Series",
-        color_discrete_map=colors,
-        title=title,
-        markers=True,
-        template="plotly_white",
-    )
-
-    fig.update_layout(
-        xaxis_title="Years",
-        yaxis_title="Emissions [Mt CO2eq]",
-        hovermode="x unified",
-        legend_title="",
-    )
-
-    fig.show()
-
-    return fig
-
-
-def compare_series_statistics(serie1, serie2):
-    # Calculate the difference
-    diff = serie1 - serie2
-
-    # Calculate mean and maximum
-    mean_diff = diff.mean(skipna=True)
-    max_diff = diff.max()
-
-    print("Mean difference:", mean_diff)
-    print("Maximum difference:", max_diff)
-    # Calculate proportional difference in %
-    diff_pct = ((serie1 - serie2) / serie2) * 100
-
-    # Calculate mean and maximum
-    mean_diff_pct = diff_pct.mean()
-    max_diff_pct = diff_pct.max()
-
-    print("Mean proportional difference:", mean_diff_pct, "%")
-    print("Maximum proportional difference:", max_diff_pct, "%")
 
 
 def schwyz_run():
