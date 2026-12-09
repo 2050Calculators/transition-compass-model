@@ -39,16 +39,11 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
     # ---- Industry FTS ----
     DM_industry["fts"] = {}
 
-    # Levers held flat from OTS end year (same as CH approach)
-    for name in [
-        "product-net-import",
-        "material-net-import",
-        "paperpack",
-        "eol-waste-management",
-    ]:
+    # Levers held flat from OTS end year (VD-specific trade ratios, no policy gradient)
+    for name in ["product-net-import", "material-net-import"]:
         _make_fts_flat(DM_industry, name, years_fts, based_on=[2023])
 
-    # Policy-scenario levers: copy FTS levels from CH (all 4 ambition levels)
+    # All other levers: copy L1–L4 from CH (federal law and tech limits apply uniformly)
     other_levers = [
         "material-switch",
         "material-efficiency",
@@ -57,6 +52,8 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
         "technology-share",
         "energy-carrier-mix",
         "eol-material-recovery",
+        "paperpack",
+        "eol-waste-management",
     ]
     for lev in other_levers:
         DM_industry["fts"][lev] = {}
