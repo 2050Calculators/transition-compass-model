@@ -275,3 +275,133 @@ for yr in fts_years:
     val = _co2eq_Mt(row_yr.iloc[0])
     vs = val / total_co2eq_Mt
     print(f"  {yr:<8} {val:>10.4f}  {vs:>8.1%}")
+
+# ── EMISSIONS vs PRTR ─────────────────────────────────────────────────────────
+print()
+print("=== EMISSIONS vs PRTR (MtCO2eq, Vaud 2019) ===")
+print("  [PRTR: point-source air GHG above threshold; misses small/diffuse emitters]")
+print()
+
+_fp_prtr = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "../Switzerland/data/emissions/swissprtr-daten-2007-2024.xlsx",
+)
+_df_prtr = pd.read_excel(_fp_prtr, sheet_name="Daten 2007-2024 v02", header=3)
+_df_prtr.columns = [
+    "Year",
+    "Source_type",
+    "Canton",
+    "Facility",
+    "Additional_name",
+    "Owner",
+    "Facility_ID",
+    "UID_facility",
+    "UID_holder",
+    "BER",
+    "North",
+    "East",
+    "Address",
+    "Postcode",
+    "Place",
+    "NOGA_code",
+    "NACE_code",
+    "Industrial_sector",
+    "Ord_level2",
+    "Ord_level3",
+    "Install_main",
+    "Install_add1",
+    "Install_add2",
+    "Install_add3",
+    "Install_add4",
+    "Install_add5",
+    "Pollutant_no",
+    "Pollutant_name",
+    "CAS",
+    "Pollutant_group",
+    "Medium",
+    "Data_acq",
+    "Method",
+    "Waste",
+    "Waste_type",
+    "Treatment",
+    "Transborder",
+    "Recycler_name",
+    "Recycler_addr",
+    "Recycler_postcode",
+    "Recycler_place",
+    "Recycler_country",
+    "Total_emissions",
+    "Diffuse_sources",
+    "Value",
+    "Unit",
+    "Public_comment",
+    "Confidential_info",
+]
+_df_prtr["Industrial_sector"] = _df_prtr["Industrial_sector"].fillna("unknown")
+_GWP_PRTR = {"Kohlendioxid (CO2)": 1, "Methan (CH4)": 28, "Distickstoffoxid (N2O)": 265}
+_ghg_prtr_vd = _df_prtr[
+    (_df_prtr["Medium"] == "Luft")
+    & (_df_prtr["Year"] == 2019)
+    & (_df_prtr["Pollutant_name"].isin(_GWP_PRTR))
+    & (_df_prtr["Canton"] == "VD")
+].copy()
+_ghg_prtr_vd["CO2eq_Mt"] = (
+    pd.to_numeric(_ghg_prtr_vd["Value"], errors="coerce")
+    / 1e9
+    * _ghg_prtr_vd["Pollutant_name"].map(_GWP_PRTR)
+)
+
+
+def _prtr_vd(prefix):
+    mask = _ghg_prtr_vd["Industrial_sector"].str.startswith(prefix)
+    return float(_ghg_prtr_vd[mask]["CO2eq_Mt"].sum())
+
+
+def _model_sum_vd(*patterns):
+    # mat_totals is [(material_name, CO2eq_Mt), ...] built in EMISSIONS section above
+    return sum(tot for m, tot in mat_totals if any(p in m for p in patterns))
+
+
+_PRTR_GROUPS = [
+    # (label, PRTR sector prefix, [model material substrings])
+    ("Minerals (cement+lime+glass)", "3", ["cement", "lime", "glass"]),
+    ("Chemical", "4", ["chem"]),
+    ("Metals (steel+al+cu)", "2", ["steel", "aluminium", "copper"]),
+    ("Food/bev", "8", ["fbt"]),
+    ("Paper/wood", "6", ["paper", "timber", "wwp"]),
+    ("Other ind.", "9", ["mae", "tra", "ois", "textiles", "asphalt"]),
+]
+print(f"  {'Sector':<30} {'Model':>8} {'PRTR VD':>8} {'Ratio':>7}")
+print("  " + "-" * 62)
+_prtr_total_vd, _model_total_prtr_vd = 0.0, 0.0
+for _label, _prefix, _mats in _PRTR_GROUPS:
+    _model_val = _model_sum_vd(*_mats)
+    _prtr_val = _prtr_vd(_prefix)
+    _ratio = f"{_model_val / _prtr_val:.2f}x" if _prtr_val > 0 else "n/a"
+    _prtr_total_vd += _prtr_val
+    _model_total_prtr_vd += _model_val
+    print(f"  {_label:<30} {_model_val:>8.4f} {_prtr_val:>8.4f} {_ratio:>7}")
+print("  " + "-" * 62)
+_ratio_tot_vd = (
+    f"{_model_total_prtr_vd / _prtr_total_vd:.2f}x" if _prtr_total_vd > 0 else "n/a"
+)
+print(
+    f"  {'TOTAL (industry sectors)':<30} {_model_total_prtr_vd:>8.4f} {_prtr_total_vd:>8.4f} {_ratio_tot_vd:>7}"
+)
+print()
+print("  VD top emitters (PRTR 2019, canton=VD):")
+_top_vd = (
+    _ghg_prtr_vd.groupby("Facility")["CO2eq_Mt"]
+    .sum()
+    .sort_values(ascending=False)
+    .head(10)
+)
+for _fac, _val in _top_vd.items():
+    _rows = _ghg_prtr_vd[_ghg_prtr_vd["Facility"] == _fac]
+    _sect = _rows["Industrial_sector"].dropna().iloc[0] if not _rows.empty else "?"
+    print(f"    {_fac:<40} {_val:.4f} Mt  sector: {_sect}")
+print()
+print("  Notes:")
+print("  - Holcim Eclépens (sector 3, minerals): largest VD industrial PRTR emitter")
+print("  - TRIDEL waste incinerator (Lausanne) is sector 5 — out of industry scope")
+print("  - No steel/metals facilities in VD")

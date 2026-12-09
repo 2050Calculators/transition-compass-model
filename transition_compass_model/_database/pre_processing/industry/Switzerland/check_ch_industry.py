@@ -115,6 +115,83 @@ for _, row in df_bafu.iterrows():
     if cat in ("1A2", "2"):
         bafu[cat] = float(row.iloc[_col19])
 
+# ── Load Swiss PRTR ──────────────────────────────────────────────────────────
+_fp_prtr = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "data/emissions/swissprtr-daten-2007-2024.xlsx",
+)
+_df_prtr = pd.read_excel(_fp_prtr, sheet_name="Daten 2007-2024 v02", header=3)
+_df_prtr.columns = [
+    "Year",
+    "Source_type",
+    "Canton",
+    "Facility",
+    "Additional_name",
+    "Owner",
+    "Facility_ID",
+    "UID_facility",
+    "UID_holder",
+    "BER",
+    "North",
+    "East",
+    "Address",
+    "Postcode",
+    "Place",
+    "NOGA_code",
+    "NACE_code",
+    "Industrial_sector",
+    "Ord_level2",
+    "Ord_level3",
+    "Install_main",
+    "Install_add1",
+    "Install_add2",
+    "Install_add3",
+    "Install_add4",
+    "Install_add5",
+    "Pollutant_no",
+    "Pollutant_name",
+    "CAS",
+    "Pollutant_group",
+    "Medium",
+    "Data_acq",
+    "Method",
+    "Waste",
+    "Waste_type",
+    "Treatment",
+    "Transborder",
+    "Recycler_name",
+    "Recycler_addr",
+    "Recycler_postcode",
+    "Recycler_place",
+    "Recycler_country",
+    "Total_emissions",
+    "Diffuse_sources",
+    "Value",
+    "Unit",
+    "Public_comment",
+    "Confidential_info",
+]
+_df_prtr["Industrial_sector"] = _df_prtr["Industrial_sector"].fillna("unknown")
+_GWP = {"Kohlendioxid (CO2)": 1, "Methan (CH4)": 28, "Distickstoffoxid (N2O)": 265}
+_ghg_prtr = _df_prtr[
+    (_df_prtr["Medium"] == "Luft")
+    & (_df_prtr["Year"] == 2019)
+    & (_df_prtr["Pollutant_name"].isin(_GWP))
+].copy()
+_ghg_prtr["CO2eq_Mt"] = (
+    pd.to_numeric(_ghg_prtr["Value"], errors="coerce")
+    / 1e9
+    * _ghg_prtr["Pollutant_name"].map(_GWP)
+)
+
+
+def prtr_sector(prefix, canton=None):
+    mask = _ghg_prtr["Industrial_sector"].str.startswith(prefix)
+    if canton:
+        mask = mask & (_ghg_prtr["Canton"] == canton)
+    return float(_ghg_prtr[mask]["CO2eq_Mt"].sum())
+
+
 # ── ENERGY TABLE ─────────────────────────────────────────────────────────────
 print("=== ENERGY (TWh, Switzerland 2019) ===")
 print(f"{'Sector':<26} {'Model':>8} {'SFOE':>8} {'Ratio':>7}  Notes")
@@ -157,6 +234,36 @@ for label, mv, sv, note in nrg_rows:
     r = mv / sv if (sv and not np.isnan(sv) and sv > 0) else float("nan")
     print(f"{label:<26} {mv:>8.2f} {sv:>8.2f} {r:>7.2f}x  {note}")
 
+# ── ENERGY BY MATERIAL ───────────────────────────────────────────────────────
+print()
+print("=== ENERGY BY MATERIAL (TWh, Switzerland 2019) ===")
+print(f"{'Material':<22} {'Total':>8}  Carriers (non-zero)")
+print("-" * 90)
+
+import re as _re
+
+_all_mats = sorted(
+    {
+        _re.match(r"energy-demand_(.+)_[^_]+\[TWh\]", c).group(1)
+        for c in nrg_cols
+        if _re.match(r"energy-demand_(.+)_[^_]+\[TWh\]", c)
+    }
+)
+_mat_total = 0.0
+for _m in _all_mats:
+    _mcols = [c for c in nrg_cols if c.startswith(f"energy-demand_{_m}_")]
+    _val = float(ch19_nrg[_mcols].sum(axis=1).values[0])
+    _mat_total += _val
+    _nonzero = [
+        (c.split(f"_{_m}_")[1].replace("[TWh]", ""), float(ch19_nrg[c].values[0]))
+        for c in _mcols
+        if float(ch19_nrg[c].values[0]) > 0.0001
+    ]
+    _carr = "  ".join(f"{k}={v:.3f}" for k, v in sorted(_nonzero, key=lambda x: -x[1]))
+    print(f"  {_m:<20} {_val:>8.3f}  {_carr}")
+print("-" * 90)
+print(f"  {'TOTAL':<20} {_mat_total:>8.3f}")
+
 # ── EMISSIONS TABLE ───────────────────────────────────────────────────────────
 print()
 print("=== EMISSIONS (MtCO2, Switzerland 2019) ===")
@@ -177,13 +284,86 @@ print(
     f"{'  Cat 2 industrial processes':<36} {'':>8} {bafu_cat2:>8.2f}        CO2 only (no F-gases)"
 )
 
+# ── EMISSIONS BY MATERIAL ────────────────────────────────────────────────────
+print()
+print("=== EMISSIONS BY MATERIAL (MtCO2eq, Switzerland 2019) ===")
+print(
+    f"  {'Material':<20} {'CO2':>8} {'CH4eq':>8} {'N2Oeq':>8} {'Total':>8}  {'Share':>6}"
+)
+print("  " + "-" * 68)
+
+GWP_CH4, GWP_N2O = 28, 265
+_ems_mats = sorted(
+    {
+        _re.match(r"emissions_(?:CO2|CH4|N2O)_(.+)\[Mt\]", c).group(1)
+        for c in ems_cols
+        if _re.match(r"emissions_(?:CO2|CH4|N2O)_(.+)\[Mt\]", c)
+    }
+)
+_ems_rows = []
+for _m in _ems_mats:
+    _co2 = float(
+        ch19_ems[
+            [
+                c
+                for c in ems_cols
+                if _re.match(rf"emissions_CO2_{_re.escape(_m)}\[Mt\]", c)
+            ]
+        ]
+        .sum(axis=1)
+        .values[0]
+    )
+    _ch4 = (
+        float(
+            ch19_ems[
+                [
+                    c
+                    for c in ems_cols
+                    if _re.match(rf"emissions_CH4_{_re.escape(_m)}\[Mt\]", c)
+                ]
+            ]
+            .sum(axis=1)
+            .values[0]
+        )
+        * GWP_CH4
+    )
+    _n2o = (
+        float(
+            ch19_ems[
+                [
+                    c
+                    for c in ems_cols
+                    if _re.match(rf"emissions_N2O_{_re.escape(_m)}\[Mt\]", c)
+                ]
+            ]
+            .sum(axis=1)
+            .values[0]
+        )
+        * GWP_N2O
+    )
+    _tot = _co2 + _ch4 + _n2o
+    if _tot > 1e-5:
+        _ems_rows.append((_m, _co2, _ch4, _n2o, _tot))
+_ems_rows.sort(key=lambda x: -x[4])
+_ems_grand = sum(r[4] for r in _ems_rows)
+for _m, _co2, _ch4, _n2o, _tot in _ems_rows:
+    print(
+        f"  {_m:<20} {_co2:>8.4f} {_ch4:>8.4f} {_n2o:>8.4f} {_tot:>8.4f}  {_tot / _ems_grand:>6.1%}"
+    )
+print("  " + "-" * 68)
+print(f"  {'TOTAL':<20} {_ems_grand:>8.4f}")
+
 # ── MATERIAL PRODUCTION TABLE ─────────────────────────────────────────────────
 print()
 print("=== MATERIAL PRODUCTION (kt, Switzerland 2019) ===")
 print(f"{'Material':<20} {'Model':>10}  Reference")
 prod_rows = [
     ("cement", mat("cement"), "4321 kt (Cemsuisse 2019; model covers clinker only)"),
-    ("steel", mat("steel"), "~1000 kt (SwissSteel specialty — IO underestimate known)"),
+    (
+        "steel",
+        mat("steel"),
+        "~1500 kt (Worldsteel 2020: Swiss Steel AG + Stahl Gerlafingen, 100% EAF)",
+    ),
     ("aluminium", mat("aluminium"), "~100 kt (Novelis Sierre, secondary scrap)"),
     ("copper", mat("copper"), "~50 kt (Swissmetal + recyclers)"),
     ("paper", mat("paper"), "~1600 kt (CEPI CH 2019)"),
@@ -194,3 +374,44 @@ prod_rows = [
 ]
 for label, mv, ref in prod_rows:
     print(f"{label:<20} {mv:>10.0f}  {ref}")
+
+# ── EMISSIONS vs PRTR ─────────────────────────────────────────────────────────
+print()
+print("=== EMISSIONS vs PRTR (MtCO2eq, Switzerland 2019) ===")
+print(
+    "  [PRTR: point-source air GHG above reporting threshold; misses small/diffuse emitters]"
+)
+print()
+_ems_lookup = {m: tot for m, _, _, _, tot in _ems_rows}
+
+_PRTR_GROUPS = [
+    # (label, PRTR sector prefix, [model materials])
+    ("Minerals (cement+lime+glass)", "3", ["cement", "lime", "glass"]),
+    ("Chemical", "4", ["chem"]),
+    ("Metals (steel+al+cu)", "2", ["steel", "aluminium", "copper"]),
+    ("Food/bev", "8", ["fbt"]),
+    ("Paper/wood", "6", ["paper", "timber", "wwp"]),
+    ("Other ind.", "9", ["mae", "tra", "ois", "textiles", "asphalt"]),
+]
+print(f"  {'Sector':<30} {'Model':>8} {'PRTR':>8} {'Ratio':>7}  Notes")
+print("  " + "-" * 72)
+_prtr_total, _model_total_prtr = 0.0, 0.0
+for _label, _prefix, _mats in _PRTR_GROUPS:
+    _model_val = sum(_ems_lookup.get(m, 0.0) for m in _mats)
+    _prtr_val = prtr_sector(_prefix)
+    _ratio = f"{_model_val / _prtr_val:.2f}x" if _prtr_val > 0 else "n/a"
+    _prtr_total += _prtr_val
+    _model_total_prtr += _model_val
+    print(f"  {_label:<30} {_model_val:>8.4f} {_prtr_val:>8.4f} {_ratio:>7}")
+print("  " + "-" * 72)
+_ratio_tot = f"{_model_total_prtr / _prtr_total:.2f}x" if _prtr_total > 0 else "n/a"
+print(
+    f"  {'TOTAL (industry sectors)':<30} {_model_total_prtr:>8.4f} {_prtr_total:>8.4f} {_ratio_tot:>7}"
+)
+print()
+print("  Notes:")
+print(
+    "  - Metals: Swiss Steel AG (Emmenbrücke, 100% EAF) not in PRTR — near-zero direct CO2"
+)
+print("  - Stahl Gerlafingen (SO) + Constellium (VS) account for most of PRTR sector 2")
+print("  - PRTR sector 5 (waste/water) excluded — out of industry scope")
