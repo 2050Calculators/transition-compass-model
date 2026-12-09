@@ -8,7 +8,6 @@ from transition_compass_model._database.pre_processing.buildings.Switzerland.get
     load_construction_period_param,
 )
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     dm_add_missing_variables,
     load_pop,
 )
@@ -81,7 +80,7 @@ def clean_WP_ERA_file(df, cantons_name_list):
     return dm
 
 
-def run(global_vars, country_list, years_ots):
+def run(global_vars, country_list, years_ots, rebuild=False):
     # Stock
 
     cantons_en = [
@@ -134,6 +133,7 @@ def run(global_vars, country_list, years_ots):
         cat_map_sfh=construction_period_envelope_cat_sfh,
         cat_map_mfh=construction_period_envelope_cat_mfh,
         years_ots=years_ots,
+        rebuild=rebuild,
     )
     # Register stock, kept to convert new floor area to calibrated units (see below)
     dm_stock_tot_reg = dm_stock_tot.copy()
@@ -146,7 +146,9 @@ def run(global_vars, country_list, years_ots):
     file = os.path.join(
         this_dir, "../data/bld_new_buidlings_2013_2023_all_cantons.pickle"
     )
-    dm_bld_new_buildings_1 = fla.extract_bld_new_buildings_1(table_id, file, years_ots)
+    dm_bld_new_buildings_1 = fla.extract_bld_new_buildings_1(
+        table_id, file, years_ots, rebuild=rebuild
+    )
 
     # TODO : For now this database is still available in stat-tab : move when needed.
     # Nouveaux logements selon le type de bâtiment, 1995-2012
@@ -274,9 +276,11 @@ def run(global_vars, country_list, years_ots):
 
 
 if __name__ == "__main__":
-    global_vars = load_construction_period_param()
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
 
-    years_ots = create_years_list(1990, 2023, 1)
+    global_vars = load_construction_period_param()
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",

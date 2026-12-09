@@ -9,24 +9,20 @@ def extract_nexuse_capacity_data(file, years_ots, years_fts):
     for sheet_yr in ["2020", "2030", "2040", "2050"]:
         df_yr = pd.read_excel(file, sheet_name=sheet_yr)
 
-        df_yr = df_yr.loc[df_yr["Country"] == "CH"]
+        df_yr = df_yr.loc[df_yr["Country"] == "CH"].copy()
+        # Nexus-e codes Fribourg as "FB"; use the standard "FR" from here on.
+        df_yr["SubRegion"] = df_yr["SubRegion"].replace({"FB": "FR"})
         df_yr = df_yr[
             [
                 "idGen",
                 "GenName",
                 "Technology",
-                "GenEffic",
-                "CO2Rate",
                 "Pmax",
-                "Pmin",
                 "StartYr",
                 "EndYr",
-                "Emax",
                 "SubRegion",
             ]
         ]
-
-        df_eff_CO2 = df_yr.groupby(["Technology"])[["GenEffic", "CO2Rate"]].mean()
 
         years_all = years_ots + years_fts
         df = None
@@ -38,9 +34,7 @@ def extract_nexuse_capacity_data(file, years_ots, years_fts):
             else:
                 df = pd.concat([df, df_all], axis=0)
 
-        df_P_E = df.groupby(["Technology", "SubRegion", "Years"])[
-            ["Pmax", "Pmin", "Emax"]
-        ].sum()
+        df_P_E = df.groupby(["Technology", "SubRegion", "Years"])[["Pmax"]].sum()
 
         df_P_E.reset_index(inplace=True)
         df_P_E.rename({"SubRegion": "Country"}, axis=1, inplace=True)
@@ -48,19 +42,13 @@ def extract_nexuse_capacity_data(file, years_ots, years_fts):
         df_T = df_P_E.pivot(
             index=["Country", "Years"],
             columns="Technology",
-            values=["Pmax", "Pmin", "Emax"],
+            values=["Pmax"],
         )
         # df_T.columns = df_T.columns.swaplevel(0, 1)
         df_T.columns = ["_".join(col).strip() for col in df_T.columns.values]
 
         df_T.columns = ["pow_capacity-" + col for col in df_T.columns.values]
-        cols = []
-        for col in df_T.columns.values:
-            if "Pmax" or "Pmin" in col:
-                cols.append(col + "[MW]")
-            elif "Emax" in col:
-                cols.append(col + "[MWh]")
-        df_T.columns = cols
+        df_T.columns = [col + "[MW]" for col in df_T.columns.values]
         df_T.reset_index(inplace=True)
 
         # Make sure you have all years for all countries
@@ -106,18 +94,9 @@ def extract_nexuse_capacity_data(file, years_ots, years_fts):
     dm.sort("Years")
     dm_CH = dm.groupby({"Switzerland": ".*"}, dim="Country", regex=True, inplace=False)
     dm.append(dm_CH, dim="Country")
-    return dm, df_eff_CO2
+    return dm
 
 
 def run(years_ots, years_fts):
     file = "data/Capacity_Nexuse.xlsx"
-    dm_capacity, dm_const = extract_nexuse_capacity_data(file, years_ots, years_fts)
-    dm_capacity_group = dm_capacity.copy()
-    dm_capacity_group.groupby(
-        {"Gas": "Gas.*", "Hydro": "Dam|RoR"},
-        regex=True,
-        dim="Categories1",
-        inplace=True,
-    )
-
-    return dm_capacity, dm_const, dm_capacity_group
+    return extract_nexuse_capacity_data(file, years_ots, years_fts)

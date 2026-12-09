@@ -15,7 +15,7 @@ def create_renov_prop_hw2(dm_bld_mix: DataMatrix) -> dict:
     """Compute the renovation share of each hot-water technology.
 
     The function combines the renovation technology shares from the multi-family
-    and single-family scenarios using the 2023 building-stock split between these
+    and single-family scenarios using the base-year building-stock split between these
     two household categories. This yields the technology proportions to assign to
     the hot-water renovation portfolio.
 
@@ -53,7 +53,7 @@ def create_renov_prop_hw2(dm_bld_mix: DataMatrix) -> dict:
     idx_prop_multi_single = dm_bld_mix.idx
     array_prop_multi_single = dm_bld_mix.array[
         idx_prop_multi_single["Vaud"],
-        idx_prop_multi_single[2023],
+        idx_prop_multi_single[dm_bld_mix.col_labels["Years"][-1]],
         0,
         :,
     ]

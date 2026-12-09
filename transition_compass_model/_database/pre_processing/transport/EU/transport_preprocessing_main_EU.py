@@ -8,7 +8,6 @@ from processors.freight_veh_efficiency_new import run as freight_veh_eff_new_run
 from processors.fuel_mix import run as fuel_mix_run
 from processors.fxa_aviation_fuel_mix_availability import run as fxa_fuel_mix_avail_run
 from processors.fxa_aviation_share_local_emissions import run as fxa_share_local_run
-from processors.fxa_emission_factor_electricity import run as fxa_elec_ef_run
 from processors.fxa_freight_mode_other import run as fxa_freight_mode_other_run
 from processors.fxa_freight_mode_road import run as fxa_freight_mode_road_run
 from processors.fxa_freight_tech import run as fxa_freight_tech_run
@@ -57,9 +56,6 @@ dm_lifetime = fxa_passenger_lifetime_run(dm_tech, years_ots, years_fts)
 
 print("FXA vehicles max (aviation BEV/H2)")
 dm_vehicles_max = fxa_vehicles_max_run(years_ots, years_fts, dm_vkm_ots)
-
-print("FXA electricity emission factor")
-dm_elec_ef = fxa_elec_ef_run(years_ots, years_fts)
 
 ###############################################################################
 # FREIGHT
@@ -152,7 +148,6 @@ DM_transport_ots = build_ots_run(
     dm_fuel_mix=dm_fuel_mix,
     dm_tech=dm_tech,
     dm_lifetime=dm_lifetime,
-    dm_emifact=dm_elec_ef,
     dm_freight_tech=dm_freight_tech,
     dm_freight_mode_other=dm_freight_mode_other,
     dm_freight_mode_road=dm_freight_mode_road,

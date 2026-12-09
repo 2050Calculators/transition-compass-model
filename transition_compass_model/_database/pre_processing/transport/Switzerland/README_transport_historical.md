@@ -4,8 +4,8 @@ A guide to the historical part of `transport_preprocessing_main_CH.py`: what it 
 where the data comes from, and how each step works. It assumes you already know the
 `DataMatrix` class.
 
-This version covers the historical years only (1990–2023). The script also builds future
-scenarios (2025–2050), which are not described here.
+This version covers the historical years only (1990–2025). The script also builds future
+scenarios (2030–2050), which are not described here.
 
 ---
 
@@ -24,7 +24,7 @@ transition_compass_model/_database/data/datamatrix/transport.pickle
 ```
 
 The main script itself is short. It calls a series of **pipelines** (`processors/`) that
-build the historical data (1990–2023) for passengers, aviation and freight. The data
+build the historical data (1990–2025) for passengers, aviation and freight. The data
 extraction and cleaning helpers used by the pipelines live in `get_data_functions/`.
 
 ```
@@ -53,7 +53,7 @@ uv run python transport_preprocessing_main_CH.py
 | Setting | Value | Meaning |
 |---|---|---|
 | `country_list` | Switzerland and the 26 cantons | Regions written to the pickle |
-| `years_ots` | 1990–2023, yearly | Historical years |
+| `years_ots` | 1990–2025, yearly | Historical years; 2025 is the base year |
 
 Most data is national. Only a few inputs have real cantonal values (passenger km, car
 fleet, car efficiency, freight tkm). Everything else is copied from Switzerland to each
@@ -126,7 +126,7 @@ decide which emissions are local.
 
 **ots / fxa / constant.** These are the top-level keys of the pickle that hold historical
 data:
-- `ots`: historical values (1990–2023) of variables that can change in the scenarios.
+- `ots`: historical values (1990–2025) of variables that can change in the scenarios.
 - `fxa`: variables that are the same in every scenario.
 - `constant`: emission factors, with no country or year dimension (a
   `ConstantDataMatrix`).
@@ -162,7 +162,7 @@ Road freight needs the emission factors.
 
 `processors/transport_demand_pipeline.py` (helpers in `get_data_functions/demand_pkm_vkm.py`)
 
-**What it answers:** for each region and year from 1990 to 2023, how many pkm per person
+**What it answers:** for each region and year from 1990 to 2025, how many pkm per person
 are travelled by each mode, and how many vkm that means.
 
 **National pkm.** FSO, *Transport de personnes: prestations de transport*
@@ -370,6 +370,13 @@ CO₂ in the FOEN inventory (for example 2016–2019 from 2015, 2020 from 2021, 
 skm. It decides which part of the residents' aviation emissions is counted on Swiss
 territory.
 
+**Aviation demand after 2021 is estimated.** Aviation pkm per person is measured only in
+survey years (latest 2021). 2022–2023 are scaled by FOEN CO₂; 2024–2025 come from the BAU
+forecast (about 11,270 km per person in 2025). Newer data are not used yet, on purpose: FSO
+civil aviation asset 36577831 (air passengers to 2025; the code uses 32013522) and the FOEN
+inventory 2026 (CO₂ to 2024; the aviation row moved from 58 to 60). They would give about
+10,440 km per person in 2025. Update when the 2025 survey (MRMT) results are out (2027 at the earliest).
+
 ---
 
 ## Phase 1c: freight
@@ -551,7 +558,7 @@ DM_transport
 ```
 
 All DataMatrices have `Country` = Switzerland and the 26 cantons (plus any other country
-already in the pickle). `ots` matrices cover 1990–2023. The pickle also holds future
+already in the pickle). `ots` matrices cover 1990–2025. The pickle also holds future
 values and further fixed inputs used by the scenarios, which are not listed here.
 
 ---

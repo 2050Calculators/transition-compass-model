@@ -160,7 +160,7 @@ def compute_nonres_demolition_rate_CH(dm_srv_floor, dm_nonres_rr, years_ots):
 
     dm_demo = DataMatrix(
         col_labels={
-            "Country": country_list,
+            "Country": dm_srv_floor.col_labels["Country"],
             "Years": years_ots,
             "Variables": ["bld_demolition-rate"],
             "Categories1": nonres_types,
@@ -240,11 +240,8 @@ def run(dm_pop, DM_all, years_ots, years_fts):
     # SECTION: constant - emissions
     DM_buildings["constant"]["emissions"] = cdm_emission_fact
 
-    # SECTION: fxa - emission-factor-electricity
-    DM_buildings["fxa"]["emission-factor-electricity"] = dm_emission.filter(
-        {"Categories1": ["electricity"]}
-    )
-    # SECTION: fxa - emission-factor-electricity
+    # SECTION: fxa - emission-factor-heating_district
+    # (electricity CO2 is counted in the energy module, no factor here)
     DM_buildings["fxa"]["emission-factor-heating_district"] = dm_emission.filter(
         {"Categories1": ["heating_district"]}
     )
@@ -299,7 +296,9 @@ def run(dm_pop, DM_all, years_ots, years_fts):
     # services_demand is in kWh/m² (intensity); linear_fitting extrapolates the
     # efficiency trend per unit floor area to FTS years.
     linear_fitting(
-        DM_services["services_demand"], years_fts, based_on=list(range(2012, 2023))
+        DM_services["services_demand"],
+        years_fts,
+        based_on=list(range(2012, years_ots[-1] + 1)),
     )
     dm_add_missing_variables(
         DM_services["services_tech-mix"], {"Years": years_fts}, fill_nans=False
@@ -408,11 +407,19 @@ def run(dm_pop, DM_all, years_ots, years_fts):
     # Non-residential demolition rate from EP2050 class-F stock dynamics (same source as renovation rate)
     if dm_srv_floor is not None:
         res_countries = dm_demolition_rate.col_labels["Country"]
+        # filter keeps the original country order, so sort to match the residential
+        # matrix: the rows are added below by position.
+        dm_srv_floor_res = dm_srv_floor.filter(
+            {"Country": res_countries}, inplace=False
+        )
+        dm_srv_floor_res.sort("Country")
+        assert dm_srv_floor_res.col_labels["Country"] == res_countries
         dm_nonres_demo = compute_nonres_demolition_rate_CH(
-            dm_srv_floor.filter({"Country": res_countries}, inplace=False),
+            dm_srv_floor_res,
             dm_nonres_rr.filter({"Country": res_countries}, inplace=False),
             years_ots,
         )
+        assert dm_nonres_demo.col_labels["Country"] == res_countries
         for t in nonres_types:
             i_t = dm_nonres_demo.idx[t]
             dm_demolition_rate.add(

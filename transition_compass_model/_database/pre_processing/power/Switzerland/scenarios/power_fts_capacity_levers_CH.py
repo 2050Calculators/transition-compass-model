@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
+from transition_compass_model.model.energy.workflows import PMAX_SHARE_CATEGORIES
 
 # EP2050+ Technischer Bericht data tables (same zip the transport preprocessing reads).
 EP2050_TABLES_ZIP = os.path.join(
@@ -35,6 +36,15 @@ lever_categories = {
 }
 
 lever_var = "pow_capacity-lever-max"
+
+# Cantonal 2050 electricity production targets (GWh/yr) by technology (dm_capacity
+# Categories1), turned into per-canton capacity lever rows (MW) by
+# add_canton_lever_rows. Only 2050 is used: the energy model solves the end year only.
+# Schwyz PV: 86 GWh (2026), 153 GWh (2030), 591 GWh (2050); reference 2021 = 49.5 GWh.
+# Source: Kanton Schwyz, Umweltdepartement, Amt fuer Umwelt und Energie (AfU),
+# "Energie- und Klimaplanung 2023+", table on pp. 26-27.
+# Schwyz wind: 65 GWh (2050), same source.
+CANTON_PRODUCTION_TARGETS_GWH = {"PV-roof": {"Schwyz": 591}, "WindOn": {"Schwyz": 65}}
 
 # Plateau targets are rounded to the nearest whole GW *before* flooring the curve with
 # them, so the whole floored portion of the curve lands on a value the pyomo model's
@@ -230,4 +240,67 @@ def run(dm_capacity, dm_production, reactor_list, years_ots, years_fts):
             for level in [1, 2, 3, 4]
         }
 
+    add_canton_lever_rows(DM_fts, dm_capacity, dm_production, years_ots, endyr)
+
     return DM_ots, DM_fts
+
+
+def add_canton_lever_rows(DM_fts, dm_capacity, dm_production, years_ots, endyr):
+    # Each canton gets its own row in the wind/PV levers, holding a national-equivalent
+    # capacity (MW): the national value that compute_cantonal_capacity (energy
+    # workflows.py) splits back into the canton's target, using the canton's fixed
+    # base-year share. Cantons without a target copy the national levels.
+    baseyear = years_ots[-1]
+    cantons = [c for c in dm_capacity.col_labels["Country"] if c != "Switzerland"]
+    for lever_name in ["onshore-wind-capacity", "pv-capacity"]:
+        category = lever_categories[lever_name]
+        national = {
+            lev: DM_fts[lever_name][lev][0, endyr, lever_var, category]
+            for lev in range(1, 5)
+        }
+        targets = CANTON_PRODUCTION_TARGETS_GWH.get(category, {})
+        ch_base = dm_capacity[
+            "Switzerland", baseyear, "pow_existing-capacity", category
+        ]
+        for canton in cantons:
+            levels = dict(national)
+            if canton in targets:
+                cf = local_capacity_factor(
+                    dm_capacity, dm_production, category, years_ots
+                )
+                canton_mw = targets[canton] * 1e3 / (cf * 8760)  # GWh -> MW
+                canton_base = dm_capacity[
+                    canton, baseyear, "pow_existing-capacity", category
+                ]
+                if category in PMAX_SHARE_CATEGORIES:
+                    # Same share compute_cantonal_capacity uses for this tech.
+                    share = (
+                        dm_capacity[canton, endyr, "pow_capacity-Pmax", category]
+                        / dm_capacity[
+                            "Switzerland", endyr, "pow_capacity-Pmax", category
+                        ]
+                    )
+                else:
+                    share = canton_base / ch_base
+                national_eq = ch_base + (canton_mw - canton_base) / share
+                # Your rule: the target replaces the closest of levels 2-4.
+                level = min([2, 3, 4], key=lambda lev: abs(national[lev] - national_eq))
+                levels[level] = national_eq
+                if any(levels[lev] > levels[lev + 1] for lev in range(1, 4)):
+                    raise ValueError(
+                        f"{canton} {lever_name} levels not rising: {levels}"
+                    )
+                print(
+                    f"  {canton} {category}: production target {targets[canton]} GWh/yr -> "
+                    f"{canton_mw:.0f} MW in canton -> {national_eq:.0f} MW national "
+                    f"equivalent, level {level}"
+                )
+            for lev in range(1, 5):
+                DM_fts[lever_name][lev].add(
+                    float(levels[lev]), dim="Country", col_label=canton, dummy=True
+                )
+                if canton not in targets:
+                    assert (
+                        DM_fts[lever_name][lev][canton, endyr, lever_var, category]
+                        == national[lev]
+                    )

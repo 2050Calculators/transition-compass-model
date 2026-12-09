@@ -191,7 +191,9 @@ def run(years_ots):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
 
     print("Running preliminary aviation pipeline")
     dm_demand_cap = run(years_ots)

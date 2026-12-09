@@ -9,32 +9,69 @@ from transition_compass_model.model.common.data_matrix_class import DataMatrix
 # answer HTTP 429 when too many requests arrive in a short window. The per-canton loops
 # in the pre-processing scripts fire dozens of calls back to back, so every call goes
 # through here: wait a little between calls, and on 429/5xx back off and retry.
+#
+# Some PxWeb tables (e.g. px-x-0702000000_101) take well over a minute to aggregate a
+# single canton, so the read timeout is generous. Timeouts and connection errors are
+# retried as well, otherwise a slow response aborts a long per-canton download.
 _MIN_SECONDS_BETWEEN_CALLS = 1.0
+_REQUEST_TIMEOUT = 300
 _last_call_time = [0.0]
+_structure_cache = {}
 
 
-def request_with_retry(method, url, max_retries=6, backoff=5.0, **kwargs):
+def _retry_delay(response, attempt, backoff):
+    retry_after = response.headers.get("Retry-After", "").strip()
+    try:
+        return max(float(retry_after), 0.0)
+    except ValueError:
+        return backoff * 2**attempt
+
+
+def request_with_retry(
+    method, url, max_retries=6, backoff=5.0, timeout=_REQUEST_TIMEOUT, **kwargs
+):
+    last_http_response = None
     for attempt in range(max_retries + 1):
         wait = _MIN_SECONDS_BETWEEN_CALLS - (time.monotonic() - _last_call_time[0])
         if wait > 0:
             time.sleep(wait)
-        response = requests.request(method, url, timeout=120, **kwargs)
+        try:
+            response = requests.request(method, url, timeout=timeout, **kwargs)
+        except requests.RequestException as error:
+            if attempt == max_retries:
+                raise
+            delay = backoff * 2**attempt
+            print(
+                f"{type(error).__name__} from {url}, retrying in {delay:.0f}s "
+                f"(attempt {attempt + 1}/{max_retries})"
+            )
+            time.sleep(delay)
+            continue
         _last_call_time[0] = time.monotonic()
         if response.status_code != 429 and response.status_code < 500:
             return response
+        last_http_response = response
         if attempt == max_retries:
             break
-        retry_after = response.headers.get("Retry-After", "")
-        delay = float(retry_after) if retry_after.isdigit() else backoff * 2**attempt
+        delay = _retry_delay(response, attempt, backoff)
         print(
             f"HTTP {response.status_code} from {url}, retrying in {delay:.0f}s "
             f"(attempt {attempt + 1}/{max_retries})"
         )
         time.sleep(delay)
     raise RuntimeError(
-        f"Request to {url} failed with HTTP {response.status_code} after "
-        f"{max_retries} retries: {response.text[:500]}"
+        f"Request to {url} failed with HTTP {last_http_response.status_code} after "
+        f"{max_retries} retries: {last_http_response.text[:500]}"
     )
+
+
+def get_structure_api_CH(url):
+    """Return the (cached) PxWeb table structure, fetching it only once per URL."""
+    if url not in _structure_cache:
+        response = request_with_retry("GET", url)
+        response.raise_for_status()
+        _structure_cache[url] = response.json()
+    return _structure_cache[url]
 
 
 def json_to_dm(data_json, mapping_dims, mapping_vars, units):
@@ -171,9 +208,8 @@ def get_data_api_CH(
     base_url = "https://www.pxweb.bfs.admin.ch/api/v1"
     base_url_lan = f"{base_url}/{language}"
     url = f"{base_url_lan}/{table_id}/{table_id}.px"
-    response_structure = request_with_retry("GET", url)
-    response_structure.raise_for_status()
-    data_structure = response_structure.json()
+    # The structure is identical for every canton of a table, so fetch it once.
+    data_structure = get_structure_api_CH(url)
 
     # Give as output the structure
     if mode == "example":
@@ -190,6 +226,7 @@ def get_data_api_CH(
             )
         query = []  # List of  dictionaries
         mapping = {}
+        omitted_dims = []  # elimination dims left out of the query, re-added below
         for elem in data_structure["variables"]:
             extract = {}  # Dictionary with key 'code' and 'selection'
             extract["code"] = elem["code"]  # Extract code name
@@ -204,18 +241,22 @@ def get_data_api_CH(
                     f"filter must include '{key}': this variable can't be left out"
                 )
             valuetext = filter[key]
-            if isinstance(valuetext, str):
-                index = elem["valueTexts"].index(valuetext)
-                value = [elem["values"][index]]
-            else:
-                index = [elem["valueTexts"].index(val) for val in valuetext]
-                value = [elem["values"][i] for i in index]
-            mapping[elem["text"]] = {
-                v: vt
-                for v, vt in zip(
-                    value, valuetext if isinstance(valuetext, list) else [valuetext]
-                )
-            }
+            value_texts = [valuetext] if isinstance(valuetext, str) else valuetext
+            index = [elem["valueTexts"].index(val) for val in value_texts]
+            value = [elem["values"][i] for i in index]
+            mapping[elem["text"]] = dict(zip(value, value_texts))
+            if (
+                elem.get("elimination")
+                and len(value) == 1
+                and "total" in value_texts[0].lower()
+            ):
+                # PxWeb documents elimination variables as safe to leave out: it
+                # then returns the aggregated total, which is exactly what the
+                # caller selected. Doing so also avoids sending the explicit total
+                # selection, which px-x-0702000000_101 can reject with HTTP 500
+                # "Parameter error". Re-add the dimension below as a constant.
+                omitted_dims.append((elem["code"], elem["text"], value[0]))
+                continue
             extract["selection"] = {"filter": "item", "values": value}
             query.append(extract)
         payload = {"query": query, "response": {"format": "json"}}
@@ -224,6 +265,26 @@ def get_data_api_CH(
         if response.status_code == 200:
             # Parse and print the JSON response
             data = response.json()
+            if omitted_dims:
+                # Re-add the omitted dimensions as constants so the columns still
+                # match mapping_dims. PxWeb appends a "contents" column that is not
+                # part of the data keys, so insert before it and keep columns and
+                # keys aligned.
+                query_codes = {q["code"] for q in query}
+                contents_index = next(
+                    (
+                        i
+                        for i, col in enumerate(data["columns"])
+                        if col.get("code") not in query_codes
+                    ),
+                    len(data["columns"]),
+                )
+                data["columns"][contents_index:contents_index] = [
+                    {"code": code, "text": text, "type": "d"}
+                    for code, text, _ in omitted_dims
+                ]
+                for entry in data["data"]:
+                    entry["key"].extend(value_code for _, _, value_code in omitted_dims)
             dm = json_to_dm(data, mapping_dims, mapping_vars=mapping, units=units)
             return dm
         else:

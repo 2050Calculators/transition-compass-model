@@ -4,6 +4,7 @@ import math
 import os
 import pickle
 import re
+import warnings
 from os import listdir
 from os.path import isfile, join
 
@@ -544,12 +545,22 @@ def difference_with_data_graph(dm_model, dm_data, title):
 
 
 def calibration_rates(
-    dm, dm_cal, years_setting, calibration_start_year=1990, calibration_end_year=2023
+    dm,
+    dm_cal,
+    years_setting,
+    calibration_start_year=1990,
+    calibration_end_year=2023,
+    fts_median_years=None,
 ):
     # dm is the datamatrix with data to be calibrated
     # dm_cal is the datamatrix with the reference data
     # the function returns a datamatrix with the calibration rates
     # all datamartix should have the same shape
+    # fts_median_years: if None, the years after calibration_end_year hold the
+    # rate of calibration_end_year. If n, they hold the median rate of the last
+    # n calibration years (non-finite rates ignored), so that one year (often
+    # an extrapolated one, or one with a large stock change) does not set the
+    # rate up to 2050.
 
     if np.all(np.isnan(dm_cal.array)):
         dm_cal_sub = dm_cal.copy()
@@ -617,10 +628,23 @@ def calibration_rates(
             )
         dm_cal_sub.sort("Years")
 
-        # for missing years post calibration_end_year, add them with value of last available year
+        # for missing years post calibration_end_year, add them with value of
+        # last available year, or the median of the last fts_median_years years
+        if fts_median_years is None:
+            rate_post = dm_cal_sub.array[:, idx[calibration_end_year], ...]
+        else:
+            last_years = range(
+                calibration_end_year - fts_median_years + 1, calibration_end_year + 1
+            )
+            arr = dm_cal_sub.array[:, [idx[y] for y in last_years], ...]
+            arr = np.where(np.isfinite(arr), arr, np.nan)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=RuntimeWarning)  # all-NaN
+                rate_post = np.nanmedian(arr, axis=1)
+            rate_post = np.where(np.isfinite(rate_post), rate_post, 1.0)
         for i in years_new_post:
             dm_cal_sub.add(
-                dm_cal_sub.array[:, idx[calibration_end_year], ...],
+                rate_post,
                 dim="Years",
                 col_label=[i],
             )
@@ -1136,6 +1160,85 @@ def linear_fit_ratio(
     return dm
 
 
+def fill_years_to_baseyear(dm, new_baseyear, dm_next=None, old_baseyear=None):
+    """Return a copy of dm with every missing year up to new_baseyear added.
+
+    A new year takes the value of dm_next if dm_next has that year. Otherwise it
+    is interpolated linearly between the closest known years before and after it
+    (from dm and dm_next), or holds the last known value if there is no later year.
+    Finally, NaNs are replaced by the previous year's value, so the new base year is
+    never empty where the old one had data: in the added years, or, if old_baseyear
+    is given, in every year after old_baseyear up to new_baseyear (some fxa leave
+    their old forecast years empty, to be filled at run time from the base year).
+    """
+    years_have = [int(y) for y in dm.col_labels["Years"]]
+    years_next = (
+        [] if dm_next is None else [int(y) for y in dm_next.col_labels["Years"]]
+    )
+    years_add = [
+        y for y in range(years_have[0], new_baseyear + 1) if y not in years_have
+    ]
+
+    def value_at(y):
+        if y in years_have:
+            return dm.array[:, years_have.index(y), ...]
+        if y in years_next:
+            return dm_next.array[:, years_next.index(y), ...]
+        return None
+
+    def to_fill(y):
+        if old_baseyear is None:
+            return y in years_add
+        return old_baseyear < y <= new_baseyear
+
+    years_new = sorted(set(years_have) | set(years_add))
+    arrays = []
+    for y in years_new:
+        arr = value_at(y)
+        if arr is None:
+            prev = max(t for t in years_have if t < y)
+            later = [t for t in years_have + years_next if t > y]
+            if later:
+                nxt = min(later)
+                w = (y - prev) / (nxt - prev)
+                arr = value_at(prev) * (1 - w) + value_at(nxt) * w
+            else:
+                arr = value_at(prev)
+        arr = np.array(arr, dtype=float)
+        if arrays and to_fill(y):
+            arr = np.where(np.isnan(arr), arrays[-1], arr)
+        arrays.append(arr)
+
+    dm_out = DataMatrix(
+        col_labels={**dm.col_labels, "Years": years_new}, units=dm.units
+    )
+    dm_out.array = np.stack(arrays, axis=1)
+    return dm_out
+
+
+def move_baseyear(dm_ots, dm_fts, new_baseyear):
+    """Move the base year of an ots/fts pair, e.g. from 2023 to 2025, when the
+    historical data is not available for the new years.
+
+    The forecast values up to new_baseyear become "historical" values: dm_ots gets
+    every year up to new_baseyear (taken from dm_fts where it has the year, the
+    years in between interpolated linearly, see fill_years_to_baseyear), and
+    dm_fts keeps only the years after new_baseyear.
+
+    Args:
+        dm_ots: historical DataMatrix, ending before new_baseyear
+        dm_fts: forecast DataMatrix (one lever level) with the same structure
+        new_baseyear (int)
+
+    Returns:
+        (dm_ots_new, dm_fts_new): new DataMatrices, the inputs are not modified
+    """
+    dm_ots_new = fill_years_to_baseyear(dm_ots, new_baseyear, dm_next=dm_fts)
+    years_fts = [y for y in dm_fts.col_labels["Years"] if int(y) > new_baseyear]
+    dm_fts_new = dm_fts.filter({"Years": years_fts})
+    return dm_ots_new, dm_fts_new
+
+
 def linear_fitting_ots_db(df_db, years_ots, countries="all"):
     df_db["timescale"] = df_db["timescale"].astype(int)
     levers = list(set(df_db["lever"]))
@@ -1181,6 +1284,26 @@ def linear_fitting_ots_db(df_db, years_ots, countries="all"):
     df_merged = update_database_from_db(db_old=df_db, db_new=df_db_ots)
 
     return df_merged
+
+
+def mean_fts_level(dm_ots_lever, years_mean, years_fts, max_value=None, min_value=None):
+    # Build an fts-years DataMatrix that holds the mean of years_mean (non-finite
+    # values ignored), optionally capped at max_value and floored at min_value.
+    # Used instead of a linear trend where the trend runs away (noisy ots, data
+    # vintage breaks such as FBSH/FBS in 2010).
+    dm_mean = dm_ots_lever.filter({"Years": years_mean}, inplace=False)
+    years_axis = dm_mean.dim_labels.index("Years")
+    array = np.where(np.isfinite(dm_mean.array), dm_mean.array, np.nan)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)  # all-NaN
+        array = np.nanmean(array, axis=years_axis, keepdims=True)
+    if max_value is not None:
+        array = np.minimum(array, max_value)
+    if min_value is not None:
+        array = np.maximum(array, min_value)
+    array = np.repeat(array, len(years_fts), axis=years_axis)
+    dm_first = dm_ots_lever.filter({"Years": [years_mean[0]]}, inplace=False)
+    return DataMatrix.based_on(array, dm_first, change={"Years": years_fts})
 
 
 def linear_forecast_BAU(
@@ -1398,6 +1521,20 @@ def my_pickle_dump(
             with open(local_pickle_file, "wb") as handle:
                 pickle.dump(DM_new, handle, protocol=pickle.HIGHEST_PROTOCOL)
     return
+
+
+def write_interface_pickles(interface, from_sector):
+    # Called at the end of each sector, before downstream sectors mutate the links
+    folder = os.path.join(os.path.dirname(__file__), "../../_database/data/interface")
+    for (frm, to), DM in interface.link.items():
+        if frm == from_sector:
+            f = os.path.join(folder, f"{frm}_to_{to}.pickle")
+            try:  # keep the regions not in this run
+                my_pickle_dump(DM, f)
+            except Exception as e:  # stale year axis, LFS pointer, ...
+                print(f"Overwriting {os.path.basename(f)}, cannot merge: {e!s:.100}")
+                with open(f, "wb") as handle:
+                    pickle.dump(DM, handle, protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def check_country_in_dm(DM, country_list, file=None):
@@ -1747,7 +1884,7 @@ def rename_cantons(dm):
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../../config/lever_position.json"))
     lever_setting = json.load(f)[0]

@@ -189,11 +189,35 @@ def impose_transport_demand_pyomo(m, endyr, share_of_national_demand, DM_tra, cn
         {"Categories1": ["metrotram", "bus", "rail"]}
     )
     dm_public = dm_public.flatten()
+    # Group pkm and energy (not intensities), then divide back, so each EnergyScope
+    # technology gets the pkm-weighted energy intensity of the modes it represents
+    # (summing intensities would e.g. add the tram and bus kWh/pkm together).
+    dm_public.operation(
+        "tra_passenger_transport-demand",
+        "*",
+        "tra_passenger_energy-intensity",
+        out_col="tra_passenger_energy-demand",
+        unit="GWh",
+    )
+    dm_public.drop(col_label="tra_passenger_energy-intensity", dim="Variables")
     dm_public.groupby(
-        {"TRAIN_PUB": ["rail_CEV"], "TRAMWAY_TROLLEY": ["metrotram_mt", "bus_CEV"]},
+        {
+            "TRAIN_PUB": ["rail_CEV"],
+            "TRAMWAY_TROLLEY": ["metrotram_mt", "bus_CEV", "bus_BEV"],
+        },
         dim="Categories1",
         inplace=True,
     )
+    with np.errstate(divide="ignore", invalid="ignore"):  # 0/0 for empty categories
+        dm_public.operation(
+            "tra_passenger_energy-demand",
+            "/",
+            "tra_passenger_transport-demand",
+            out_col="tra_passenger_energy-intensity",
+            unit="kWh/pkm",
+        )
+    # Back to the same variables as dm_private (they are appended below)
+    dm_public.drop(col_label="tra_passenger_energy-demand", dim="Variables")
     dm_public.normalise("Categories1", inplace=True, keep_original=True)
     public_mob_tech = list(m.TECHNOLOGIES_OF_END_USES_TYPE["MOB_PUBLIC"])
     for cat in public_mob_tech:
@@ -736,23 +760,6 @@ def impose_capacity_constraints_pyomo(m, endyr, dm_capacity, country):
         max_cap = dm_CH[0, endyr, "pow_capacity-Pmax", non_ren] / ref_size
         m.f_min[non_ren] = existing_cap
         m.f_max[non_ren] = max_cap
-
-    # TODO: the 1.3 (dam) and 1.4 (run-of-river) factors below are a calibration hack
-    # to make historical and forecasted hydro production match, so the resulting
-    # hydro output is not reliable. They are applied flat to every period, but the
-    # real capacity/production ratio changes meaningfully over time. Replace with a
-    # proper calibration (e.g. year-dependent, or fix the c_p_t / capacity inputs at
-    # the source).
-    # For hydro historical efficiency and forecasted efficiency do not match
-    # The adjusting factors I am using here are chosen so that the final efficiency
-    # (capacity factor) look coherent
-    for period in m.PERIODS:
-        m.c_p_t["HYDRO_DAM", period] = 1.3 * m.c_p_t["HYDRO_DAM", period]
-        m.c_p_t["NEW_HYDRO_DAM", period] = 1.3 * m.c_p_t["NEW_HYDRO_DAM", period]
-
-    for period in m.PERIODS:
-        m.c_p_t["HYDRO_RIVER", period] = 1.4 * m.c_p_t["HYDRO_RIVER", period]
-        m.c_p_t["NEW_HYDRO_RIVER", period] = 1.4 * m.c_p_t["NEW_HYDRO_RIVER", period]
 
     return
 

@@ -1,6 +1,7 @@
 import os
 
 import numpy as np
+from processors.aviation_ots_pipeline_CH import AVIATION_YEARS_FTS
 from scenarios.aviation_fts_CH import run as aviation_fts_run
 from scenarios.freight_fts_BAU_pickle import build_freight_fts
 
@@ -35,17 +36,17 @@ def _add_aviation_fts_to_dm(dm_target, dm_aviation_ch, country_list):
     dm_target.append(dm_av, dim="Categories1")
 
 
-def forecast_vkm_cap(dm_km, years_fts):
+def forecast_vkm_cap(dm_km, years_fts, base_year):
     based_on_years = create_years_list(2000, 2019, 1)
     linear_fitting(dm_km, years_fts, based_on=based_on_years, min_tb=0)
-    # For metrotram extrapolate with flat line
+    # For metrotram extrapolate with flat line from the base year
     idx = dm_km.idx
     dm_km.array[
         idx["Switzerland"],
-        idx[2025] : idx[2050] + 1,
+        idx[base_year] : idx[2050] + 1,
         idx["tra_vkm-cap"],
         idx["metrotram"],
-    ] = dm_km["Switzerland", 2025, "tra_vkm-cap", "metrotram"]
+    ] = dm_km["Switzerland", base_year, "tra_vkm-cap", "metrotram"]
     # Make sure 2W vkm <= pkm (occupancy > 1)
     mask = dm_km[:, :, "tra_vkm-cap", "2W"] > dm_km[:, :, "tra_pkm-cap", "2W"]
     dm_km[:, :, "tra_vkm-cap", "2W"][mask] = dm_km[:, :, "tra_pkm-cap", "2W"][mask]
@@ -53,7 +54,13 @@ def forecast_vkm_cap(dm_km, years_fts):
 
 
 def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviation_ots):
-    DM_aviation_fts = aviation_fts_run(DM_aviation_ots["_state"], years_fts)
+    base_year = years_ots[-1]
+    # Aviation runs on its own forecast grid (inputs end in 2023, see
+    # aviation_ots_pipeline_CH); keep only the model forecast years
+    DM_aviation_fts = aviation_fts_run(DM_aviation_ots["_state"], AVIATION_YEARS_FTS)
+    for key, levels in DM_aviation_fts["fts"].items():
+        for lev, dm in levels.items():
+            levels[lev] = dm.filter({"Years": years_fts})
 
     # SECTION Modal-share and Transport demand pkm fts
     # pkm/cap * modal-share[%]
@@ -69,15 +76,15 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     based_on_years = create_years_list(2000, 2019, 1)
     linear_fitting(dm_pkm_cap, years_fts, based_on=based_on_years)
 
-    # For Switzerland metrotram use flat extrapolation
+    # For Switzerland metrotram use flat extrapolation from the base year
     idx = dm_pkm_cap.idx
     dm_pkm_cap[
         idx["Switzerland"],
-        idx[2025] : idx[2050] + 1,
+        idx[base_year] : idx[2050] + 1,
         idx["tra_pkm-cap"],
         idx["metrotram"],
     ] = dm_pkm_cap.array[
-        idx["Switzerland"], idx[2025], idx["tra_pkm-cap"], idx["metrotram"]
+        idx["Switzerland"], idx[base_year], idx["tra_pkm-cap"], idx["metrotram"]
     ]
     dm_modal_share = dm_pkm_cap.normalise(dim="Categories1", inplace=False)
     dm_modal_share.rename_col(
@@ -107,7 +114,7 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     dm_fleet_new_tech_share = linear_fit_ratio(
         dm_fleet_new_tech_share,
         years_fts,
-        [2018, 2023],
+        [2018, base_year],
         category_to_normalise="Categories2",
     )
     # dm_fleet_new_tech_share.fill_nans("Years")
@@ -136,7 +143,7 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     )
     dm_km.drop(dim="Variables", col_label="tra_passenger_occupancy")
     # Create vkm-cap forecasting
-    dm_km = forecast_vkm_cap(dm_km, years_fts)
+    dm_km = forecast_vkm_cap(dm_km, years_fts, base_year)
     dm_km.operation(
         "tra_pkm-cap",
         "/",
@@ -145,6 +152,10 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
         unit="pkm/vkm",
     )
     dm_occupancy = dm_km.filter({"Variables": ["tra_passenger_occupancy"]})
+    # Cantons take the Swiss occupancy, as in the ots: their ots occupancy is the Swiss
+    # one, so the canton pkm/vkm ratio of two independent fits drifts (Schwyz tram 96)
+    idx = dm_occupancy.idx
+    dm_occupancy.array[...] = dm_occupancy.array[idx["Switzerland"], ...]
 
     DM_transport_wo_aviation["fts"]["passenger_occupancy"] = dict()
     for lev in range(4):
@@ -158,17 +169,18 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     ].copy()
     linear_fitting(dm_utilisation, years_fts, based_on=create_years_list(2010, 2019, 1))
 
-    # Anchor FTS to 2023 OTS value to prevent a jump at the OTS/FTS boundary.
-    # linear_fitting uses the 2010-2019 trend, which can overshoot COVID-depressed 2023 actuals.
-    # Interpolate linearly from 2023 actual to the 2050 trend target for each country/mode.
+    # Anchor FTS to the base-year OTS value to prevent a jump at the OTS/FTS boundary.
+    # linear_fitting uses the 2010-2019 trend, which can overshoot COVID-depressed actuals.
+    # Interpolate linearly from the base-year actual to the 2050 trend target for each
+    # country/mode.
     idx_u = dm_utilisation.idx
     yr_2050 = max(years_fts)
-    fracs = np.array([(yr - 2023) / (yr_2050 - 2023) for yr in years_fts])
-    val_2023 = dm_utilisation.array[:, idx_u[2023], :, :].copy()
+    fracs = np.array([(yr - base_year) / (yr_2050 - base_year) for yr in years_fts])
+    val_base = dm_utilisation.array[:, idx_u[base_year], :, :].copy()
     val_2050 = dm_utilisation.array[:, idx_u[yr_2050], :, :].copy()
     for i, yr in enumerate(years_fts):
-        dm_utilisation.array[:, idx_u[yr], :, :] = val_2023 + fracs[i] * (
-            val_2050 - val_2023
+        dm_utilisation.array[:, idx_u[yr], :, :] = val_base + fracs[i] * (
+            val_2050 - val_base
         )
 
     DM_transport_wo_aviation["fts"]["passenger_utilization-rate"] = dict()

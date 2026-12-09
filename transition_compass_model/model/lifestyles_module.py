@@ -6,8 +6,8 @@ import os  # operating system (e.g., look for workspace)
 # ImportFunctions
 from transition_compass_model.model.common.auxiliary_functions import (
     filter_country_and_load_data_from_pickles,
-    my_pickle_dump,
     read_level_data,
+    write_interface_pickles,
 )
 
 # Import Class
@@ -17,7 +17,7 @@ from transition_compass_model.model.common.interface_class import Interface
 # init years and lever
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../config/lever_position.json"))
     lever_setting = json.load(f)[0]
@@ -58,45 +58,21 @@ def lifestyles(
     dm_pop = DM_pop["pop"]["lfs_population_"]
 
     # send population to agriculture
-    if write_pickle is True:
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/lifestyles_to_agriculture.pickle",
-        )
-        my_pickle_dump(DM_new=DM_pop["pop"], local_pickle_file=f)
     interface.add_link(
         from_sector="lifestyles", to_sector="agriculture", dm=DM_pop["pop"]
     )
 
     # send population to transport
-    if write_pickle is True:
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/lifestyles_to_transport.pickle",
-        )
-        my_pickle_dump(DM_new={"pop": dm_pop}, local_pickle_file=f)
     interface.add_link(
         from_sector="lifestyles", to_sector="transport", dm={"pop": dm_pop}
     )
 
     # send population to buildings
-    if write_pickle is True:
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/lifestyles_to_buildings.pickle",
-        )
-        my_pickle_dump(DM_new={"pop": dm_pop}, local_pickle_file=f)
     interface.add_link(
         from_sector="lifestyles", to_sector="buildings", dm={"pop": dm_pop}
     )
 
     # send population to industry
-    if write_pickle is True:
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/lifestyles_to_industry.pickle",
-        )
-        my_pickle_dump(DM_new={"pop": dm_pop}, local_pickle_file=f)
     interface.add_link(
         from_sector="lifestyles", to_sector="industry", dm={"pop": dm_pop}
     )
@@ -105,6 +81,8 @@ def lifestyles(
     # dm_minerals.append(DM_industry['population'], dim='Variables')
     # interface.add_link(from_sector='lifestyles', to_sector='minerals', dm=dm_minerals)
 
+    if write_pickle:
+        write_interface_pickles(interface, "lifestyles")
     return dm_pop
 
 

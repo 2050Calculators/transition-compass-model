@@ -13,7 +13,6 @@ from transition_compass_model._database.pre_processing.transport.Switzerland.get
     pkm_MRMT,
 )
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     dm_add_missing_variables,
     load_pop,
 )
@@ -204,14 +203,16 @@ def run(dm_pop_ots, years_ots):
 
     # SECTION Transport demand ots for pkm, vkm
     #### Passenger transport demand pkm - Switzerland only
-    # Data source: FSO, 2024. Transport de personnes: prestations de transport. FSO number: je-f-11.04.01.02
-    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36202626/master"
+    # Data source: FSO, 2026. Transport de personnes: prestations de transport, 1960-2025.
+    # FSO number: je-f-11.04.01.02
+    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36947580/master"
     local_filename = os.path.join(this_dir, "../data/tra_pkm_CH.xlsx")
     dm_pkm_CH = get_transport_demand_pkm(file_url, local_filename, years_ots)
 
     #### Passenger transport demand vkm - Switzerland only
-    ## Transport de personnes: prestations kilométriques et mouvements des véhicules. FSO  number je-f-11.04.01.01
-    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/32253171/master"
+    ## FSO, 2026. Transport de personnes: prestations kilométriques et mouvements des
+    ## véhicules, 1950-2025. FSO number je-f-11.04.01.01
+    file_url = "https://dam-api.bfs.admin.ch/hub/api/dam/assets/36947578/master"
     local_filename = os.path.join(this_dir, "../data/tra_vkm_CH.xlsx")
     dm_vkm_CH = get_transport_demand_vkm(file_url, local_filename, years_ots)
 
@@ -297,7 +298,10 @@ def run(dm_pop_ots, years_ots):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     dm_pop_ots = load_pop(["Switzerland", "Vaud"], years_list=years_ots)
 
     dm_pkm_cap, dm_pkm, dm_vkm = run(dm_pop_ots, years_ots)

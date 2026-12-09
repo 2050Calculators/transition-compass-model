@@ -21,6 +21,9 @@ import pandas as pd
 from transition_compass_model._database.pre_processing.api_routine_Eurostat import (
     get_data_api_eurostat,
 )
+from transition_compass_model._database.pre_processing.update_baseyear import (
+    update_module,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     eurostat_iso2_dict,
     linear_fitting,
@@ -1012,25 +1015,6 @@ def run_ots(
     DM_buildings["constant"]["emissions"] = cdm_emission_fact
 
     ###############################################################
-    # FXA: electricity emission factor
-    ###############################################################
-    col_dict = {
-        "Country": dm_heating_eff.col_labels["Country"],
-        "Years": years_ots + years_fts,
-        "Variables": ["bld_CO2-factor"],
-        "Categories1": ["electricity"],
-    }
-    dm_elec = DataMatrix(col_labels=col_dict, units={"bld_CO2-factor": "kt/TWh"})
-    arr_elec = np.zeros((len(col_dict["Country"]), 40, 1, 1))
-    idx = dm_elec.idx
-    arr_elec[:, idx[1990] : idx[2023] + 1, 0, 0] = 112
-    arr_elec[:, idx[2025] : idx[2050], 0, 0] = np.nan
-    arr_elec[:, idx[2050], 0, 0] = 0
-    dm_elec.array = arr_elec
-    dm_elec.fill_nans(dim_to_interp="Years")
-    DM_buildings["fxa"]["emission-factor-electricity"] = dm_elec
-
-    ###############################################################
     # FXA: district heating emission factor (proxy from CH × factor)
     ###############################################################
     EU27_DH_FACTOR = 3.0
@@ -1113,6 +1097,9 @@ def run(DM_buildings_ots, DM_fts, country_list=["EU27"]):
     filter_nested_structure(DM_buildings_ots["fxa"], country_list)
     filter_nested_structure(DM_fts, country_list)
     DM_buildings = {**DM_buildings_ots, "fts": DM_fts}
+    # Move base year 2023 -> 2025 (2025 = level 1 forecast, 2024 interpolated), as the
+    # model pickle is on base year 2025. build_ots_EU cache stays on 2023.
+    DM_buildings = update_module(DM_buildings)
     os.makedirs(os.path.dirname(_OUTPUT_PATH), exist_ok=True)
     my_pickle_dump(DM_buildings, _OUTPUT_PATH)
     print(f"  Saved buildings.pickle → {_OUTPUT_PATH}")

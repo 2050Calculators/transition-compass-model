@@ -1,8 +1,10 @@
 import os
 import pickle
 
+from transition_compass_model._database.pre_processing.params import (
+    years_ots,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     load_pop,
 )
 
@@ -24,6 +26,5 @@ def run(dm_pop_ots, years_ots, canton_name="Vaud"):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
     dm_pop_ots = load_pop(["Vaud"], years_list=years_ots)
     run(dm_pop_ots, years_ots)

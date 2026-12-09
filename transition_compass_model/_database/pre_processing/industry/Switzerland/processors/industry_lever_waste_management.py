@@ -681,7 +681,8 @@ def run(years_ots):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
 
     # get waste management data EU
-    dm_eu = get_pickle_eu(current_file_directory)
+    # EU27 pickle is on base year 2025, this script still on 2023
+    dm_eu = get_pickle_eu(current_file_directory).filter({"Years": years_ots})
 
     # waste vehicles
     dm_eu_vehicles = dm_eu.filter({"Variables": ["vehicles"]})

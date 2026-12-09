@@ -4,6 +4,9 @@ import pickle
 import numpy as np
 import plotly.io as pio
 
+from transition_compass_model._database.pre_processing.update_baseyear import (
+    update_module,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     linear_fitting,
@@ -992,6 +995,11 @@ def run(DM_industry, DM_ammonia, country_list, years_ots, years_fts):
         years_fts,
         {"ammonia": 0.10},
     )
+
+    # Move base year 2023 -> 2025 (2025 = level 1 forecast, 2024 interpolated), as the
+    # model pickle is on base year 2025. industry_ots/ammonia_ots caches stay on 2023.
+    DM_industry = update_module(DM_industry)
+    DM_ammonia = update_module(DM_ammonia)
 
     # save industry
     pickle_file = os.path.join(

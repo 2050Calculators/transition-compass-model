@@ -232,9 +232,11 @@ def run(dm_pop, country_list, years_ots, years_fts):
 
     # Prepare as output the stock/household, the retirement-rate,
     # the households size, the energy-demand
+    # Oven-and-stove electricity demand: the BFE data ends in 2021. Drop the filled
+    # values from 2022 on and use the trend line instead.
     idx = dm_appliances.idx
     dm_appliances.array[
-        :, idx[2023] :, idx["bld_appliances_electricity-demand"], idx["oven-and-stove"]
+        :, idx[2022] :, idx["bld_appliances_electricity-demand"], idx["oven-and-stove"]
     ] = np.nan
     linear_fitting(dm_appliances, years_ots + years_fts)
 
@@ -288,8 +290,10 @@ def run(dm_pop, country_list, years_ots, years_fts):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
+    from transition_compass_model._database.pre_processing.params import (
+        years_fts,
+        years_ots,
+    )
 
     country_list = [
         "Aargau",

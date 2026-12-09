@@ -2,6 +2,9 @@ import os
 
 import numpy as np
 
+from transition_compass_model._database.pre_processing.transport.Switzerland.scenarios.scenario_helpers import (
+    line_from_baseyear,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     midpoint,
     my_pickle_dump,
@@ -34,7 +37,9 @@ def interpolate_between_2_levers(DM_transport, lever_name, lev_list=[2, 4]):
     return DM_transport
 
 
-def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter):
+def interpolate_between_1_4_filtered(
+    DM_transport, lever_name, country_to_filters: list
+):
     """When values is not defined for every countries we need to interpolate only on some countries.
     This function will take the values for lever 1 and 4 and interpolate for lever 2 and 3 only for the country_to_filter.
     The other countries will keep their original values.
@@ -45,7 +50,7 @@ def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter
             DM_transport, lever_name, lev_number=lev_number
         )
         dic_dm_freight_fts[lev_number] = dic_dm_freight_fts[lev_number].filter(
-            {"Country": [country_to_filter]}
+            {"Country": country_to_filters}
         )
 
     dm_transport_lev_2 = midpoint(dic_dm_freight_fts[1], dic_dm_freight_fts[4], 0.25)
@@ -55,12 +60,15 @@ def interpolate_between_1_4_filtered(DM_transport, lever_name, country_to_filter
     # their own index is always 0 and would point to the first country of the full matrix
     idx_transport_lev_2 = DM_transport["fts"][lever_name][2].idx
     idx_transport_lev_3 = DM_transport["fts"][lever_name][3].idx
-    DM_transport["fts"][lever_name][2].array[
-        idx_transport_lev_2[country_to_filter], ...
-    ] = dm_transport_lev_2.array
-    DM_transport["fts"][lever_name][3].array[
-        idx_transport_lev_3[country_to_filter], ...
-    ] = dm_transport_lev_3.array
+
+    idx_countries = [idx_transport_lev_2[c] for c in country_to_filters]
+
+    DM_transport["fts"][lever_name][2].array[idx_countries, ...] = (
+        dm_transport_lev_2.array
+    )
+    DM_transport["fts"][lever_name][3].array[idx_countries, ...] = (
+        dm_transport_lev_3.array
+    )
 
     return DM_transport
 
@@ -102,7 +110,8 @@ def implement_modal_share_fts(DM_transport):
     share_road_TIM, idx_road_TIM = comput_prop_in_cat(dm_ots_modal, ["LDV", "2W"])
 
     # Replace all value by nan for overwriting with interpolated values later
-    dm_fts_3_modal.array[:, 1:-1, :, :] = np.nan
+    # (straight line from the base year to 2050)
+    dm_fts_3_modal.array[:, :-1, :, :] = np.nan
 
     # INput values for 2050
     values_2050 = {
@@ -147,7 +156,7 @@ def implement_modal_share_fts(DM_transport):
             idx_fts[key],
         ] = value
 
-    dm_fts_3_modal.fill_nans("Years")
+    dm_fts_3_modal = line_from_baseyear(dm_fts_3_modal, dm_ots_modal)
     dm_fts_3_modal.normalise(dim="Categories1", inplace=True)
     DM_transport["fts"]["passenger_modal-share"][3] = dm_fts_3_modal
 
@@ -173,8 +182,8 @@ def tech_share_fts(DM_transport):
         DM_transport, lev_name="passenger_technology-share_new"
     )
 
-    # Objective of 0 diesel bus in 2050
-    dm_tech_fts.array[:, 1:-1, :, idx_fts_tech["bus"], :] = np.nan
+    # Objective of 0 diesel bus in 2050, straight line from the base year
+    dm_tech_fts.array[:, :-1, :, idx_fts_tech["bus"], :] = np.nan
     dm_tech_fts.array[
         :,
         idx_fts_tech[2050],
@@ -182,16 +191,16 @@ def tech_share_fts(DM_transport):
         idx_fts_tech["bus"],
         [idx_fts_tech["CEV"], idx_fts_tech["ICE-diesel"]],
     ] = [1, 0]
-    dm_tech_fts.fill_nans("Years")
+    dm_tech_fts = line_from_baseyear(dm_tech_fts, dm_tech_ots)
 
     # Objectif initial de la comission européenne de 0 voiture diesel en 2035
     diesel_cat = ["ICE-diesel", "ICE-gasoline", "ICE-gas"]
     idx_diesel = []
     for i in diesel_cat:
         idx_diesel += [idx_fts_tech[i]]
-    dm_tech_fts.array[:, 1:, :, idx_fts_tech["LDV"], idx_diesel] = np.nan
+    dm_tech_fts.array[:, :, :, idx_fts_tech["LDV"], idx_diesel] = np.nan
     dm_tech_fts.array[:, idx_fts_tech[2035] :, 0, idx_fts_tech["LDV"], idx_diesel] = 0
-    dm_tech_fts.fill_nans("Years")
+    dm_tech_fts = line_from_baseyear(dm_tech_fts, dm_tech_ots)
     dm_tech_fts.normalise(dim="Categories2", inplace=True)
 
     DM_transport["fts"]["passenger_technology-share_new"][3] = dm_tech_fts
@@ -200,7 +209,7 @@ def tech_share_fts(DM_transport):
 
 def occupancy_fts(DM_transport):
     """Car occupancy for levels 2, 3, 4: level 1 in 2050 + 0.1, 0.2, 0.3 people per car,
-    reached linearly from 2025. Other modes keep the level-1 values."""
+    reached linearly from the base year. Other modes keep the level-1 values."""
     _, _, dm_occ_lev1, idx = get_lev_data(
         DM_transport, "passenger_occupancy", lev_number=1
     )
@@ -209,9 +218,9 @@ def occupancy_fts(DM_transport):
 
     for lev, increase in zip([2, 3, 4], [0.1, 0.2, 0.3]):
         dm_occ = dm_occ_lev1.copy()
-        dm_occ.array[:, 1:, :, idx["LDV"]] = np.nan
+        dm_occ.array[:, :, :, idx["LDV"]] = np.nan
         dm_occ.array[:, idx[2050], 0, idx["LDV"]] = occ_2050_lev1 + increase
-        dm_occ.fill_nans("Years")
+        dm_occ = line_from_baseyear(dm_occ, DM_transport["ots"]["passenger_occupancy"])
         DM_transport["fts"]["passenger_occupancy"][lev] = dm_occ
     return DM_transport
 
@@ -281,7 +290,7 @@ def freight_modal_share_fts(DM_transport):
                 1
                 - dm_copy.array[idx_fts[canton], idx_fts[2050], 0, idx_fts["aviation"]]
             )
-            dm_freight_fts.array[idx_fts[canton], 1:-1, :, :] = np.nan
+            dm_freight_fts.array[idx_fts[canton], :-1, :, :] = np.nan
             dm_freight_fts.array[idx_fts[canton], idx_fts[2050], :, idx_fts["rail"]] = (
                 share * share_without_aviation_2050
             )
@@ -292,7 +301,8 @@ def freight_modal_share_fts(DM_transport):
                 country_name=canton,
             )
 
-        dm_freight_fts.fill_nans("Years")
+        # Straight line from the base year to 2050
+        dm_freight_fts = line_from_baseyear(dm_freight_fts, dm_ots, countries=cantons)
         dm_freight_fts.normalise(dim="Categories1", inplace=True)
         DM_transport["fts"]["freight_modal-share"][i] = dm_freight_fts.copy()
 
@@ -335,7 +345,9 @@ def run(DM_transport: dict, country_list: list, years_ots: list, years_fts: list
     DM_transport = interpolate_between_1_4(DM_transport, "passenger_utilization-rate")
 
     #### Passenger distance ###
-    DM_transport = interpolate_between_1_4_filtered(DM_transport, "pkm", "Switzerland")
+    list_to_filter = country_list.copy()
+    list_to_filter.remove("Vaud")
+    DM_transport = interpolate_between_1_4_filtered(DM_transport, "pkm", list_to_filter)
 
     ##### Save pickle #########
     this_dir = os.path.dirname(os.path.abspath(__file__))

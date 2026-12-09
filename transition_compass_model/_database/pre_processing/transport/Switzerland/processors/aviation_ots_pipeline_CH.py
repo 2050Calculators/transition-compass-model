@@ -12,9 +12,47 @@ import pandas as pd
 
 from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
+    fill_years_to_baseyear,
     linear_fitting,
+    move_baseyear,
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
+
+# The aviation inputs are hard-coded files that end in 2023, and the pipeline (and
+# aviation_fts_CH) were written for that base year and the 2025-2050 forecast grid.
+# The pipeline always runs on those years; if the model base year is later, the
+# outputs are moved to it at the end (see _move_to_baseyear).
+AVIATION_LAST_DATA_YEAR = 2023
+AVIATION_YEARS_FTS = create_years_list(2025, 2050, 5)
+
+
+def _move_to_baseyear(DM_aviation, new_baseyear):
+    """Move the aviation outputs from AVIATION_LAST_DATA_YEAR to new_baseyear.
+
+    The BAU forecast (lever 1 of aviation_fts_CH) up to new_baseyear becomes the
+    "historical" value, with the years in between interpolated (move_baseyear).
+    fxa DataMatrices get the missing years interpolated, and empty years up to
+    new_baseyear take the previous year's value (fill_years_to_baseyear).
+    '_state' stays at AVIATION_LAST_DATA_YEAR, as aviation_fts_CH expects.
+    """
+    if new_baseyear <= AVIATION_LAST_DATA_YEAR:
+        return DM_aviation
+    # Imported here: scenarios/ is on the path only when run from the main script
+    from scenarios.aviation_fts_CH import run as aviation_fts_run
+
+    DM_fts = aviation_fts_run(DM_aviation["_state"], AVIATION_YEARS_FTS)["fts"]
+    for key, dm in DM_aviation["ots"].items():
+        DM_aviation["ots"][key], _ = move_baseyear(dm, DM_fts[key][1], new_baseyear)
+    # shortcut: 2024 pkm takes the IATA 2024 estimate instead of the 2023-2025
+    # interpolation; replace with real 2024 data when the aviation inputs are updated
+    dm_pkm = DM_aviation["ots"]["passenger_aviation-pkm"]
+    if 2024 in dm_pkm.col_labels["Years"]:
+        dm_pkm[:, 2024, "tra_pkm-cap", "aviation"] = DM_aviation["_state"]["value_2024"]
+    for key, dm in DM_aviation["fxa"].items():
+        DM_aviation["fxa"][key] = fill_years_to_baseyear(
+            dm, new_baseyear, old_baseyear=AVIATION_LAST_DATA_YEAR
+        )
+    return DM_aviation
 
 
 def run(dm_pop_ch_ots, years_ots, years_fts, dm_pkm_cap_aviation):
@@ -39,6 +77,21 @@ def run(dm_pop_ch_ots, years_ots, years_fts, dm_pkm_cap_aviation):
         '_state' : internal state needed by aviation_fts_CH.run() (called from
                    fts_bau_pickle_run)
     """
+    # Run on the years of the hard-coded inputs, move to the base year at the end
+    new_baseyear = years_ots[-1]
+    years_ots = [y for y in years_ots if y <= AVIATION_LAST_DATA_YEAR]
+    years_fts = AVIATION_YEARS_FTS
+    dm_pop_ch_ots = dm_pop_ch_ots.filter({"Years": years_ots})
+    dm_pkm_cap_aviation = dm_pkm_cap_aviation.filter(
+        {
+            "Years": [
+                y
+                for y in dm_pkm_cap_aviation.col_labels["Years"]
+                if y <= AVIATION_LAST_DATA_YEAR
+            ]
+        }
+    )
+
     current_dir = os.path.dirname(os.path.abspath(__file__))
     data_dir = os.path.join(current_dir, "../data")
 
@@ -546,7 +599,7 @@ def run(dm_pop_ch_ots, years_ots, years_fts, dm_pkm_cap_aviation):
     dm_max_SAF_fxa.add(0, dummy=True, dim="Years", col_label=years_ots)
     dm_max_SAF_fxa.sort("Years")
 
-    return {
+    DM_aviation = {
         "ots": {
             "passenger_aviation-pkm": dm_pkm_monde_ots,
             "passenger_veh-efficiency_new": dm_efficiency_new,
@@ -579,3 +632,5 @@ def run(dm_pop_ch_ots, years_ots, years_fts, dm_pkm_cap_aviation):
             "eff_2023_H2": float(dm_efficiency_new[0, 2023, 0, "aviation", "H2"]),
         },
     }
+
+    return _move_to_baseyear(DM_aviation, new_baseyear)

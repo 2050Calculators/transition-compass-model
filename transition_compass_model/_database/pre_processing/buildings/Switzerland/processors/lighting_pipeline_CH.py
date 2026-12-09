@@ -6,7 +6,6 @@ import transition_compass_model._database.pre_processing.buildings.Switzerland.g
 
 # from src.api.routes import country_list
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     linear_fitting,
     load_pop,
     save_url_to_file,
@@ -23,8 +22,18 @@ def run(country_list, years_ots):
     dm_lighting_CH_consumption = lt.extract_EP2050_lighting_energy_consumption(
         file_raw=local_filename, file_pickle=file_pickle
     )
+    # EP2050 covers 2000-2023: back-fill from the early trend, forward-fill from the
+    # recent one (the 2000-2003 rise extrapolated to 2024 gave ~3x the 2023 value).
+    last_yr = max(dm_lighting_CH_consumption.col_labels["Years"])
     linear_fitting(
-        dm_lighting_CH_consumption, years_ots, based_on=list(range(2000, 2004))
+        dm_lighting_CH_consumption,
+        [y for y in years_ots if y < 2000],
+        based_on=list(range(2000, 2004)),
+    )
+    linear_fitting(
+        dm_lighting_CH_consumption,
+        years_ots,
+        based_on=list(range(last_yr - 4, last_yr + 1)),
     )
 
     dm_pop = load_pop(country_list, years_ots)
@@ -49,7 +58,10 @@ def run(country_list, years_ots):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
+    from transition_compass_model._database.pre_processing.params import (
+        years_ots,
+    )
+
     cantons_en = [
         "Aargau",
         "Appenzell Ausserrhoden",

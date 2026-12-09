@@ -54,8 +54,9 @@ OVERALL_KPI_DEFINITIONS = [
 def compute_overall_KPI(TPE, years_setting):
     """Cross-sector KPI cards for the Overall page.
 
-    Returns [] unless every sector involved has been run, so that partial runs
-    (a single sector requested by the frontend) do not raise.
+    Each total sums only the sectors that were actually run, matching the Overall
+    charts, which drop bands for sectors that did not run. A KPI is skipped when
+    none of its sectors ran.
 
     The gauge bounds are derived from the last historical year rather than being
     hard-coded: Vaud and Switzerland differ by roughly a factor ten, and the
@@ -66,17 +67,14 @@ def compute_overall_KPI(TPE, years_setting):
 
     The warning/danger fractions are placeholders, not policy targets.
     """
-    required = {
-        sector for _, _, terms in OVERALL_KPI_DEFINITIONS for sector, _ in terms
-    }
-    if not required.issubset(TPE.keys()):
-        return []
-
     base_year = years_setting[1]
     end_year = years_setting[3]
 
     KPI_overall = []
     for title, unit, terms in OVERALL_KPI_DEFINITIONS:
+        terms = [(sector, var) for sector, var in terms if sector in TPE]
+        if not terms:
+            continue
         try:
             value = sum(TPE[sector][0, end_year, var] for sector, var in terms)
             base = sum(TPE[sector][0, base_year, var] for sector, var in terms)

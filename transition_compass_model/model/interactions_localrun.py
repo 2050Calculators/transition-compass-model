@@ -14,10 +14,10 @@ def local_interactions_run():
 
     # Configures initial input for model run
     lever_setting = load_lever_config()
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
 
     # country_list = ["Switzerland","EU27","Vaud"]
-    country_list = ["Switzerland"]
+    country_list = ["Fribourg"]
 
     sectors = [
         "climate",
@@ -29,9 +29,9 @@ def local_interactions_run():
         "ammonia",
         # 'landuse',
         "energy",
-        "emissions",
-        "forestry",
-        "lca",
+        # "emissions",
+        # "forestry",
+        # "lca",
     ]
     # Filter geoscale
     # from database/data/datamatrix/.* reads the pickles, filters the geoscale, and loads them

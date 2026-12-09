@@ -106,7 +106,8 @@ def extract_production_data(file_url, local_filename, years_ots):
             "pow_production_Nuclear": ".*nucléaire.*",
             "pow_production_Oil-Gas-Waste": ".*class.*|.*biogaz.*",
             "pow_production_Dam-gross": ".*accumulation.*",
-            "pow_production_WindOn": ".*Eoliennes.*",
+            # "Éoliennes" with accent from the 2025 edition on
+            "pow_production_WindOn": ".*[EÉ]oliennes.*",
             "pow_production_PV-roof": ".*photo.*",
             "pow_production_Pump-Open": ".*Pompage.*",
             "pow_production_Waste": ".*dont renouvelable.*",

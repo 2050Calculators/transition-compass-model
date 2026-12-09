@@ -72,7 +72,8 @@ def run(file_url, local_filename, dm_production, years_ots):
     # Extract import
     mapping = {
         "wood": ".*Bois.*",
-        "biofuels": ".*biogènes.*",
+        # "Carburants renouvelables" from the 2025 edition on
+        "biofuels": ".*Carburants (biogènes|renouvelables).*",
         "coal": ".*Charbon.*",
         "electricity": ".*Electricité.*",
         "waste": ".*Ordures.*",

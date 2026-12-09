@@ -18,17 +18,21 @@ from transition_compass_model.model.common.auxiliary_functions import (
     my_pickle_dump,
 )
 
+# True: download the FSO data again and overwrite the local copies in data/.
+# False: reuse the local copies when they exist (no API calls).
+REBUILD = False
+
 
 ########################
 ###    POPULATION    ###
 ### tot & by age new ###
 ########################
-def extract_lfs_pop(years_ots, table_id, file):
+def extract_lfs_pop(years_ots, table_id, file, rebuild=False):
     file = os.path.join(os.path.dirname(os.path.abspath(__file__)), file)
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_lfs_pop_age = pickle.load(handle)
-    except OSError:
+    else:
         # Demographic balance by age and canton
         structure, title = get_data_api_CH(table_id, mode="example")
 
@@ -141,12 +145,12 @@ def extract_lfs_pop(years_ots, table_id, file):
     return dm_lfs_pop_age, dm_lfs_pop_tot
 
 
-def extract_lfs_pop_fts(years_fts, table_id, file):
+def extract_lfs_pop_fts(years_fts, table_id, file, rebuild=False):
     file = os.path.join(os.path.dirname(os.path.abspath(__file__)), file)
-    try:
+    if os.path.exists(file) and not rebuild:
         with open(file, "rb") as handle:
             dm_pop_fts = pickle.load(handle)
-    except OSError:
+    else:
         structure, title = get_data_api_CH(table_id, mode="example", language="fr")
         # Extract buildings floor area
         scenarios = [
@@ -300,12 +304,12 @@ cantons_fso_to_en = {"Genève": "Geneva", "Luzern": "Lucerne", "Zürich": "Zuric
 # Get population total and by age group (ots)
 filename = "data/lfs_pop_ots_all_cantons.pickle"
 dm_lfs_age, dm_lfs_tot_pop = extract_lfs_pop(
-    years_ots, table_id="px-x-0102020000_104", file=filename
+    years_ots, table_id="px-x-0102020000_104", file=filename, rebuild=REBUILD
 )
 # Get raw fts pop data (fts)
 filename = "data/lfs_pop_fts.pickle"
 dict_lfs_age_fts, dict_lfs_tot_pop_fts = extract_lfs_pop_fts(
-    years_fts, table_id="px-x-0104000000_101", file=filename
+    years_fts, table_id="px-x-0104000000_101", file=filename, rebuild=REBUILD
 )
 
 # Keep only the regions in params.country_list

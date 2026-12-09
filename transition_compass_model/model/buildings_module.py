@@ -9,8 +9,8 @@ from transition_compass_model.model.common.auxiliary_functions import (
     create_years_list,
     dm_add_missing_variables,
     filter_country_and_load_data_from_pickles,
-    my_pickle_dump,
     read_level_data,
+    write_interface_pickles,
 )
 from transition_compass_model.model.common.interface_class import Interface
 
@@ -19,7 +19,7 @@ warnings.simplefilter("ignore")
 
 def init_years_lever():
     # function that can be used when running the module as standalone to initialise years and levers
-    years_setting = [1990, 2023, 2025, 2050, 5]
+    years_setting = [1990, 2025, 2030, 2050, 5]
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     f = open(os.path.join(current_file_directory, "../config/lever_position.json"))
     lever_setting = json.load(f)[0]
@@ -64,7 +64,6 @@ def read_data(DM_buildings, lever_setting):
             "bld_heating-technology"
         ],
         "heatcool-behaviour": DM_ots_fts["heatcool-behaviour"],
-        "electricity-emission": DM_buildings["fxa"]["emission-factor-electricity"],
         "district_heating-emission": DM_buildings["fxa"][
             "emission-factor-heating_district"
         ],
@@ -85,7 +84,9 @@ def read_data(DM_buildings, lever_setting):
     )
 
 
-def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
+def buildings(
+    lever_setting, years_setting, DM_input, interface=Interface(), write_pickle=False
+):
     current_file_directory = os.path.dirname(os.path.abspath(__file__))
     # Read data into workflow datamatrix dictionaries
     (
@@ -117,20 +118,21 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         cntr_list = DM_floor_area["floor-intensity"].col_labels["Country"]
         dm_lfs.filter({"Country": cntr_list}, inplace=True)
 
+    # DM_clm: {"degree-days": HDD, CDD and day counts by base temperature Tb}
     if interface.has_link(from_sector="climate", to_sector="buildings"):
-        dm_clm = interface.get_link(from_sector="climate", to_sector="buildings")
+        DM_clm = interface.get_link(from_sector="climate", to_sector="buildings")
     else:
         if len(interface.list_link()) != 0:
-            print("You are missing lifestyles to buildings interface")
+            print("You are missing climate to buildings interface")
         data_file = os.path.join(
             current_file_directory,
             "../_database/data/interface/climate_to_buildings.pickle",
         )
         with open(data_file, "rb") as handle:
             DM_clm = pickle.load(handle)
-        dm_clm = DM_clm["cdd-hdd"]
         cntr_list = DM_floor_area["floor-intensity"].col_labels["Country"]
-        dm_clm.filter({"Country": cntr_list}, inplace=True)
+        for dm in DM_clm.values():
+            dm.filter({"Country": cntr_list}, inplace=True)
 
     # Floor Area, Comulated floor area, Construction material
     DM_floor_out = wkf.bld_floor_area_workflow(
@@ -145,8 +147,10 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
     #      'or you calibrate only on missing years')
     # print('You are missing the costs')
     # Total Energy demand, Renovation and Construction per depth, GHG emissions (for Space Heating)
+    dm_dd = DM_clm["degree-days"]
+    dm_AC_uptake = wkf.bld_AC_uptake(dm_dd, years_ots, years_fts)
     DM_energy_out = wkf.bld_energy_workflow(
-        DM_energy, dm_clm, DM_floor_out["wf-energy"], cdm_const
+        DM_energy, dm_dd, dm_AC_uptake, DM_floor_out["wf-energy"], cdm_const
     )
 
     DM_hotwater_out = wkf.bld_hotwater_workflow(
@@ -251,15 +255,6 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         "services_all": DM_hotwater_out["nonres"]["energy"],
     }
 
-    write_pickle = False
-    if write_pickle:
-        current_file_directory = os.path.dirname(os.path.abspath(__file__))
-        f = os.path.join(
-            current_file_directory,
-            "../_database/data/interface/buildings_to_energy.pickle",
-        )
-        my_pickle_dump(DM_inter_energy, f)
-
     interface.add_link(from_sector="buildings", to_sector="energy", dm=DM_inter_energy)
 
     # this_dir = os.path.dirname(os.path.abspath(__file__))
@@ -300,6 +295,8 @@ def buildings(lever_setting, years_setting, DM_input, interface=Interface()):
         from_sector="buildings", to_sector="oil-refinery", dm=DM_energy_out["refinery"]
     )
 
+    if write_pickle:
+        write_interface_pickles(interface, "buildings")
     return results_run, KPI
 
 

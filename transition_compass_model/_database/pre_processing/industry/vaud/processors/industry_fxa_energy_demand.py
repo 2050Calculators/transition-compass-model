@@ -1,7 +1,10 @@
 import os
 import pickle
 
-from transition_compass_model.model.common.auxiliary_functions import create_years_list
+from transition_compass_model._database.pre_processing.params import (
+    years_fts,
+    years_ots,
+)
 
 
 def run(years_ots, years_fts, canton_name="Vaud"):
@@ -66,6 +69,4 @@ def run(years_ots, years_fts, canton_name="Vaud"):
 
 
 if __name__ == "__main__":
-    years_ots = create_years_list(1990, 2023, 1)
-    years_fts = create_years_list(2025, 2050, 5)
     run(years_ots, years_fts)

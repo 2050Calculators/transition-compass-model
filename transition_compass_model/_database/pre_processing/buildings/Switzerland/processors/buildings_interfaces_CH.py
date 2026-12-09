@@ -39,7 +39,7 @@ def run(country_list):
     dm_clm_ots = DM_clm["ots"]["temp"].filter({"Country": country_list})
     dm_clm_fts = DM_clm["fts"]["temp"][1].filter({"Country": country_list})
     dm_clm_ots.append(dm_clm_fts, dim="Years")
-    DM_interface_clm_to_bld = {"cdd-hdd": dm_clm_ots}
+    DM_interface_clm_to_bld = {"degree-days": dm_clm_ots}
 
     file = os.path.join(
         this_dir, "../../../../data/interface/climate_to_buildings.pickle"
