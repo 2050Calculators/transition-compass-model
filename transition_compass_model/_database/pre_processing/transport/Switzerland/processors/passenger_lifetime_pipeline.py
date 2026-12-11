@@ -45,12 +45,12 @@ def run(mode_cat, tech_cat, years_ots, years_fts, country_list):
         if ("ICE" in cat) or ("PHEV" in cat):
             dm_lifetime[:, :, "tra_passenger_lifetime", "LDV", cat] = 14
     dm_lifetime[:, :, "tra_passenger_lifetime", "LDV", "ICE-gasoline"] = 15
-    # LDV: New technology like BEV and PHEV have lifetimes initially of 5.5, and the 13.5
+    # LDV: BEV and FCEV have a lifetime of 5.5 years until 2023, then 14 years
     for cat in dm_lifetime.col_labels["Categories2"]:
         if ("BEV" in cat) or ("FCEV" in cat):
-            dm_lifetime[:, years_fts[0], "tra_passenger_lifetime", "LDV", cat] = 5.5
-            dm_lifetime[:, 2035, "tra_passenger_lifetime", "LDV", cat] = 14
-            dm_lifetime[:, years_fts[-1], "tra_passenger_lifetime", "LDV", cat] = 14
+            dm_lifetime[:, :, "tra_passenger_lifetime", "LDV", cat] = 14
+            for year in [y for y in years_ots if y <= 2023]:
+                dm_lifetime[:, year, "tra_passenger_lifetime", "LDV", cat] = 5.5
     # 2W: 8 years
     dm_lifetime[:, :, "tra_passenger_lifetime", "2W", :] = 8
     # We assume rail lifetime is 30 years, metrotram lifetime is 20 years and bus lifetime is 10 years
