@@ -329,6 +329,31 @@ def compute_stock_from_lifetime(dm_mode, dm_tech, var_names, years_setting):
     )
 
     startyear = years_setting[0]
+    baseyear = years_setting[1]
+
+    # Leftover: base-year stock that no sales cohort covers (bought before
+    # base - lifetime + 1), so the cohort waste below never retires it.
+    # It is retired linearly over the first `lifetime` simulated years.
+    lifetime_0 = dm_tech.array[:, idx_t[baseyear + 1], idx_t[lifetime_col], ...]
+    first_cohort = np.where(
+        np.isnan(lifetime_0), baseyear + 1, np.trunc(baseyear + 1 - lifetime_0)
+    )
+    first_cohort = np.maximum(first_cohort, startyear)  # same clip as the loop
+    years_arr = np.array(dm_tech.col_labels["Years"])
+    i_hist = slice(0, idx_t[baseyear] + 1)
+    in_cohort = (
+        years_arr[i_hist][np.newaxis, :, np.newaxis, np.newaxis]
+        >= first_cohort[:, np.newaxis, ...]
+    )
+    new_covered = np.nansum(
+        np.where(in_cohort, dm_tech.array[:, i_hist, idx_t[new_col], ...], 0), axis=1
+    )
+    leftover = np.maximum(
+        0,
+        np.nan_to_num(dm_tech.array[:, idx_t[baseyear], idx_t[stock_col], ...])
+        - new_covered,
+    )
+    leftover[np.isnan(lifetime_0)] = 0
 
     # Future years should include 2024
     future_years = list(range(years_setting[1] + 1, years_setting[-2] + 1))
@@ -356,6 +381,15 @@ def compute_stock_from_lifetime(dm_mode, dm_tech, var_names, years_setting):
         s_tm1 = dm_tech.array[:, idx_t[t - 1], idx_t[stock_col], :, :]
         # check for new_tmlife > s_tm1 (you want to throw away cars but there aren't any left)
         waste_t = np.minimum(new_tmlife, s_tm1)
+        # Leftover retirement: leftover / lifetime per year over the first
+        # `lifetime` years (the last year takes the fraction of a non-integer lifetime)
+        k = t - baseyear
+        share = np.clip(np.nan_to_num(lifetime_0) - (k - 1), 0, 1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            leftover_t = np.where(share > 0, leftover * share / lifetime_0, 0)
+        cohort_waste_t = waste_t
+        waste_t = np.minimum(waste_t + leftover_t, s_tm1)
+        leftover_t = waste_t - cohort_waste_t
         dm_tech.array[:, idx_t[t], idx_t[waste_col], ...] = waste_t
 
         # section STEPx: compute eff_w(t) =  waste(t) * eff_n(t-lifetime) + extra_waste(t) * (eff_s(t-1)*s_tm1 - eff_n(t-lifetime)  by tech
@@ -365,6 +399,12 @@ def compute_stock_from_lifetime(dm_mode, dm_tech, var_names, years_setting):
         ]
         eff_waste_t = eff_new_tmlife.copy()
         eff_stock_tm1 = dm_tech.array[:, idx_t[t - 1], idx_t[eff_stock_col], :, :]
+        # Leftover cars have no sales year: they retire at the fleet efficiency of t-1
+        mask_w = leftover_t > 0
+        cohort_eff = np.where(cohort_waste_t > 0, cohort_waste_t * eff_new_tmlife, 0)
+        eff_waste_t[mask_w] = (
+            cohort_eff[mask_w] + leftover_t[mask_w] * eff_stock_tm1[mask_w]
+        ) / waste_t[mask_w]
         # if (eff_waste_t < 0).any():
         #    print('Problem')
         # if (eff_stock_tm1 < 0).any():
