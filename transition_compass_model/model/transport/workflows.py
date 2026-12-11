@@ -292,7 +292,11 @@ def passenger_fleet_energy(
 
     # SECTION Prepare output
     dm_emissions_by_mode = dm_emissions.group_all("Categories2", inplace=False)
-    dm_emissions_by_fuel = dm_emissions.group_all("Categories1", inplace=False)
+    # Passenger aviation is reported on its own, so the by-fuel totals leave it out
+    dm_emissions_by_fuel = dm_emissions.filter_w_regex(
+        {"Categories1": "^(?!aviation$).*"}, inplace=False
+    )
+    dm_emissions_by_fuel.group_all("Categories1", inplace=True)
     dm_emissions_by_fuel.groupby(
         {
             "diesel": ".*diesel",

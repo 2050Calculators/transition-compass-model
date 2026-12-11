@@ -224,12 +224,13 @@ def tra_oilrefinery_interface(dm_pass_energy, dm_freight_energy, write_pickle=Fa
 
 
 def prepare_KPIs(dm_tpe, DM_kpi_dict, years_setting):
-    """Three whole-sector KPI cards for the Transport page.
+    """KPI cards for the Transport page (three) and the Aviation page (two).
 
-    The two totals are summed from the *-main-mode_* series, whose eight categories
-    partition all of transport (passenger: aviation, LDV, 2W, bus, rail, metrotram;
-    freight: aviation, HDV, IWW, marine, rail). Summing exactly the series the charts
-    stack means each card equals the top of its stack.
+    The two totals are summed from the *-main-mode_* series, whose seven categories
+    partition transport without passenger aviation (passenger: LDV, 2W, bus, rail,
+    metrotram; freight: aviation, HDV, IWW, marine, rail). Summing exactly the series
+    the charts stack means each card equals the top of its stack. Passenger aviation
+    has its own two cards, for the app's Aviation page.
 
     Gauge bounds are derived from the last historical year rather than hardcoded per
     region: that value is unaffected by lever settings, so the scale stays put while
@@ -240,11 +241,11 @@ def prepare_KPIs(dm_tpe, DM_kpi_dict, years_setting):
     cntr = dm_tpe.col_labels["Country"][0]
     KPI = []
 
-    # The multiplier is fitted per sector, not shared: transport roughly doubles by
-    # 2050 under default levers (aviation demand grows ~3.8x), so the max has to clear
-    # 38.4 Mt / 152.2 TWh for Switzerland. compute_overall_KPI uses 1.5 for the same
-    # reasoning because declining buildings emissions dampen the growth there.
-    def _scaled(title, unit, prefix):
+    # The multiplier is fitted per series, not shared. Without passenger aviation,
+    # transport falls by 2050 (CH: 15.0 -> 7.8 Mt), so 2.0 leaves ample room.
+    # Passenger aviation grows ~2.6x by 2050 under default levers (CH: 13.0 -> 33.6
+    # Mt, 49 -> 127 TWh), hence 4.0 for its cards. compute_overall_KPI uses 1.5.
+    def _scaled(title, unit, prefix, factor=2.0):
         series = [v for v in dm_tpe.col_labels["Variables"] if v.startswith(prefix)]
         value = sum(float(dm_tpe[cntr, end_year, v]) for v in series)
         base = sum(float(dm_tpe[cntr, base_year, v]) for v in series)
@@ -253,7 +254,7 @@ def prepare_KPIs(dm_tpe, DM_kpi_dict, years_setting):
             "value": value,
             "unit": unit,
             "min": 0,
-            "max": 2.0 * base,
+            "max": factor * base,
             "warning": 0.5 * base,
             "danger": 0.8 * base,
         }
@@ -267,6 +268,22 @@ def prepare_KPIs(dm_tpe, DM_kpi_dict, years_setting):
     )
     KPI.append(
         _scaled("Total transport energy demand", "TWh", "tra_energy-demand-main-mode_")
+    )
+    KPI.append(
+        _scaled(
+            "Passenger aviation emissions",
+            "Mt CO\u2082eq",
+            "tra_emissions-CO2e_passenger_aviation",
+            factor=4.0,
+        )
+    )
+    KPI.append(
+        _scaled(
+            "Passenger aviation energy demand",
+            "TWh",
+            "tra_passenger_energy-demand-by-mode_aviation",
+            factor=4.0,
+        )
     )
 
     # Share of electric cars in the LDV stock. Bounds are policy levels on a 0-100
@@ -376,13 +393,12 @@ def compute_transport_by_fuel(DM_passenger_out, DM_freight_out):
     """Energy demand [TWh] and CO2e emissions [Mt] by fuel family, for passenger,
     freight and their total.
 
-    Energy covers all modes, aviation included. Emissions are direct (scope 1),
+    Passenger aviation is left out (it is reported on its own); freight aviation
+    is included. Emissions are direct (scope 1),
     so electricity does not appear; they add up to the by-mode CO2e emissions.
     Returns {"energy" | "emissions": {"passenger" | "freight" | "total": dm}}.
     """
     dm_pass_land = DM_passenger_out["energy"].copy()
-    dm_pass_aviation = DM_passenger_out["aviation"]["energy"].copy()
-    dm_pass_aviation.group_all("Categories1", inplace=True)
     dm_emi_pass = convert_to_cO2eq_emissions(
         DM_passenger_out["emissions_by_fuel"].copy()
     )
@@ -392,7 +408,7 @@ def compute_transport_by_fuel(DM_passenger_out, DM_freight_out):
     parts = {
         "energy": (
             "tra_energy-demand-by-fuel",
-            [dm_pass_land, dm_pass_aviation],
+            [dm_pass_land],
             [DM_freight_out["energy"].copy()],
         ),
         "emissions": ("tra_emissions-CO2e-by-fuel", [dm_emi_pass], [dm_emi_freight]),
@@ -415,7 +431,6 @@ def compute_transport_by_fuel(DM_passenger_out, DM_freight_out):
 # Main categories shown in the primary transport charts, as
 # {main category: [detailed categories]}. The detailed series stay in the output.
 MAIN_MODES = {
-    "aviation-passenger": [("passenger", "aviation")],
     "aviation-freight": [("freight", "aviation")],
     "cars": [("passenger", "LDV")],
     "trucks": [("freight", "HDV")],
