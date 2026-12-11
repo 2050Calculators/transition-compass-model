@@ -7,6 +7,12 @@ from transition_compass_model.model.common.constant_data_matrix_class import (
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
+# PHEV utility factor: share of PHEV km driven on electricity. Real-world values
+# (ICCT 2022, EC OBFCM 2021 data) are ~45-50% for private and ~10-20% for company
+# cars, well below the ~75% assumed by WLTP. Trucks drive longer distances.
+PHEV_UF_PASSENGER = {"LDV": 0.4}
+PHEV_UF_FREIGHT = {"HDVL": 0.3, "HDVM": 0.3, "HDVH": 0.3}
+
 
 def vkm_share_by_tech(dm_tech, dm_vkm_adj_factor=None):
     """vkm share by tech [Country, Years, Categories1, Categories2].
@@ -185,6 +191,12 @@ def passenger_fleet_energy(
     )
     del tmp
     # Compute energy consumption
+    PHEV_elec = utils.phev_utility_factor(
+        dm_tech,
+        "tra_passenger_veh-efficiency_fleet",
+        "tra_passenger_transport-demand-vkm",
+        PHEV_UF_PASSENGER,
+    )
     dm_tech.operation(
         "tra_passenger_veh-efficiency_fleet",
         "*",
@@ -298,13 +310,8 @@ def passenger_fleet_energy(
         "tra_passenger_energy-demand", 2.77778e-10, old_unit="MJ", new_unit="TWh"
     )
 
-    # Deal with PHEV and electricity. For each mode of transport,
-    # sum PHEV energy demand and multiply it by 0.1 to obtain a new category, the PHEV_elec
-    dm_energy_phev = dm_energy.filter_w_regex(
-        {"Variables": "tra_passenger_energy-demand", "Categories2": "PHEV.*"}
-    )
-    PHEV_elec = 0.1 * np.nansum(dm_energy_phev.array, axis=-1)
-    dm_energy.add(PHEV_elec, dim="Categories2", col_label="PHEV-elec")
+    # PHEV electricity (computed with the utility factor) as its own category
+    dm_energy.add(PHEV_elec * 2.77778e-10, dim="Categories2", col_label="PHEV-elec")
 
     # Rename and group fuel types
     dm_energy.groupby(
@@ -646,6 +653,12 @@ def freight_fleet_energy(DM_freight, DM_other, cdm_const, years_setting):
     )
     del tmp, dm_demand_km, dm_demand_km_other
     # Compute energy consumption
+    PHEV_elec = utils.phev_utility_factor(
+        dm_tech,
+        "tra_freight_vehicle-efficiency_fleet",
+        "tra_freight_transport-demand",
+        PHEV_UF_FREIGHT,
+    )
     dm_tech.operation(
         "tra_freight_vehicle-efficiency_fleet",
         "*",
@@ -665,12 +678,7 @@ def freight_fleet_energy(DM_freight, DM_other, cdm_const, years_setting):
     dm_energy = dm_tech.filter({"Variables": ["tra_freight_energy-demand"]})
     utils.add_biofuel_efuel(dm_energy, dm_fuel, mapping_cat)
 
-    # Deal with PHEV and electricity. For each mode of transport,
-    # sum PHEV energy demand and multiply it by 0.1 to obtain a new category, the PHEV_elec
-    dm_energy_phev = dm_energy.filter_w_regex(
-        {"Variables": "tra_freight_energy-demand", "Categories2": "PHEV.*"}
-    )
-    PHEV_elec = 0.1 * np.nansum(dm_energy_phev.array, axis=-1)
+    # PHEV electricity (computed with the utility factor) as its own category
     dm_energy.add(PHEV_elec, dim="Categories2", col_label="PHEV-elec")
 
     dm_energy.array = dm_energy.array * 2.77778e-10

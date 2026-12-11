@@ -160,6 +160,30 @@ def compute_fts_tech_split(dm_mode, dm_tech, cols, years_setting):
     return
 
 
+def phev_utility_factor(dm_tech, eff_col, km_col, uf_by_mode):
+    # PHEV energy from the utility factor UF (share of km driven electrically):
+    # fuel = (1 - UF) * ICE efficiency (overwrites the PHEV efficiency in dm_tech),
+    # electricity = UF * BEV efficiency. Returns the PHEV electricity [MJ] by mode,
+    # shape (Country, Years, 1, Categories1).
+    # shortcut: PHEVs take the ICE/BEV fleet efficiency of the same year (ignores
+    # that PHEVs are younger), upgrade if the PHEV share becomes large.
+    idx = dm_tech.idx
+    arr = dm_tech.array
+    elec = np.zeros(arr.shape[:2] + (1, arr.shape[3]))
+    for mode, uf in uf_by_mode.items():
+        m = idx[mode]
+        for fuel in ["diesel", "gasoline"]:
+            arr[:, :, idx[eff_col], m, idx["PHEV-" + fuel]] = (1 - uf) * arr[
+                :, :, idx[eff_col], m, idx["ICE-" + fuel]
+            ]
+        vkm_phev = np.nansum(
+            arr[:, :, idx[km_col], m, [idx["PHEV-diesel"], idx["PHEV-gasoline"]]],
+            axis=-1,
+        )
+        elec[:, :, 0, m] = uf * arr[:, :, idx[eff_col], m, idx["BEV"]] * vkm_phev
+    return elec
+
+
 def add_biofuel_efuel(dm_energy, dm_fuel_shares, mapping_cat):
     # Compute the biofuel and efuel from the demand of PHEV and ICE
     # and outputs them in a new dataframe together with the energy demand
