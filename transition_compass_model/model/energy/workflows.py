@@ -328,6 +328,46 @@ def nuclear_historical_capacity_factor(dm_capacity, dm_production, country, year
     return float(np.mean(cf))
 
 
+# Number of last ots years over which the local wind/PV capacity factor is averaged
+# (smooths out good/bad wind and sun years).
+CAPACITY_FACTOR_N_YEARS = 5
+
+
+def local_capacity_factor(dm_capacity, dm_production, category, years_ots):
+    # Swiss observed capacity factor = production / (mid-year installed capacity * 8760 h),
+    # averaged over the last ots years. Mid-year capacity (mean of the end of the previous
+    # and the current year) matters for fast-growing PV (~35%/yr): dividing by year-end
+    # capacity biases the factor low. Production and capacity are both BFE "Netz+Insel"
+    # totals, so PV self-consumption is included in both.
+    cf = []
+    for year in years_ots[-CAPACITY_FACTOR_N_YEARS:]:
+        cap_mid_mw = 0.5 * (
+            dm_capacity["Switzerland", year - 1, "pow_existing-capacity", category]
+            + dm_capacity["Switzerland", year, "pow_existing-capacity", category]
+        )
+        prod_mwh = dm_production["Switzerland", year, "pow_production", category] * 1e6
+        cf.append(prod_mwh / (cap_mid_mw * 8760))
+    return float(np.mean(cf))
+
+
+def scale_capacity_factors_to_history(
+    m, dm_capacity, dm_production, country_prod, years_ots
+):
+    # Scale the monthly wind/PV profiles (c_p_t, ses_main.json: PV ~0.113, WIND ~0.230
+    # yearly) so their yearly mean is the Swiss observed factor (~0.10, ~0.20). The
+    # capacity levers convert production targets to MW with this same factor
+    # (power_fts_capacity_levers_CH.py), so the solve gives back the targets.
+    if country_prod != "Switzerland":
+        return
+    for tech, category in [("PV", "PV-roof"), ("WIND", "WindOn")]:
+        cf_model = sum(
+            pyo.value(m.c_p_t[tech, t]) * pyo.value(m.t_op[t]) for t in m.PERIODS
+        ) / pyo.value(m.total_time)
+        cf_hist = local_capacity_factor(dm_capacity, dm_production, category, years_ots)
+        for t in m.PERIODS:
+            m.c_p_t[tech, t] = pyo.value(m.c_p_t[tech, t]) * cf_hist / cf_model
+
+
 def impose_nuclear_min_output(m, cf_min):
     # The nuclear lever fixes the capacity (f_min = f_max) but the solver could still
     # run it below its normal output when that is cheaper. Swiss plants run close to
@@ -1175,6 +1215,9 @@ def energyscope_pyomo(
         dm_capacity, dm_production, country_prod, years_ots
     )
     impose_nuclear_min_output(m, nuclear_cf_hist)
+    scale_capacity_factors_to_history(
+        m, dm_capacity, dm_production, country_prod, years_ots
+    )
     set_export_tie_break(m)
     # Solver log is silent by default (it would flood the app/API output).
     # Set ENERGYSCOPE_SOLVER_LOG=1 to see the HiGHS optimisation log.
