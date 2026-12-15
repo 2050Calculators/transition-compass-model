@@ -8,7 +8,6 @@ CANTONS_NAME = {
         "BS": "Basel Stadt",
         "BE": "Bern",
         "FR": "Fribourg",
-        "FB": "Fribourg",
         "GE": "Geneva",
         "GL": "Glarus",
         "GR": "Graubünden",
