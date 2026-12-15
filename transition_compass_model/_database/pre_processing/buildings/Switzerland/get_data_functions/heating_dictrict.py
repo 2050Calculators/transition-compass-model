@@ -176,4 +176,4 @@ def extract_district_heating_mix():
 
 if __name__ == "__main__":
     add_special_postal_codes()
-    print(extract_district_heating_mix().round(4).to_string())
+    extract_district_heating_mix()
