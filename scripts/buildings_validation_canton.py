@@ -7,11 +7,12 @@ import Vaud.read_data as read_data
 from plotly.subplots import make_subplots
 from Vaud.plots import from_unit_to_other_unit_and_total, plot_comparaison
 
-from transition_compass_model._database.pre_processing.params import years_ots
+from transition_compass_model._database.pre_processing.params import (
+    years_ots,
+)
 from transition_compass_model.model.buildings_module import buildings
 from transition_compass_model.model.climate_module import climate
 from transition_compass_model.model.common.auxiliary_functions import (
-    create_years_list,
     filter_country_and_load_data_from_pickles,
 )
 from transition_compass_model.model.common.config_loader import load_lever_config
@@ -22,8 +23,8 @@ COLOR_MODEL = "#2a78d6"
 COLOR_OFFICIAL = "#eb6834"
 
 
-YEARS_SETTING = [1990, 2023, 2025, 2050, 5]
-YEARS = create_years_list(YEARS_SETTING[0], YEARS_SETTING[1], 1)
+YEARS_SETTING = [1990, 2025, 2030, 2050, 5]
+# YEARS = create_years_list(YEARS_SETTING[0], YEARS_SETTING[1], 1)
 
 
 KEY_YEARS = [1990, 2000, 2010, 2020, 2023]
@@ -557,5 +558,5 @@ def vaud_run():
 
 if __name__ == "__main__":
     # fribourg_run()
-    schwyz_run()
-    # vaud_run()
+    # schwyz_run()
+    vaud_run()
