@@ -3,7 +3,7 @@ import re
 
 import pandas as pd
 from plots import compare_series_plot, compare_series_statistics
-from Vaud.plots import plot_comparaison, plot_gas_stacked_comparaison
+from Vaud.plots import plot_gas_stacked_comparaison
 
 from transition_compass_model.model.agriculture_module import agriculture
 from transition_compass_model.model.buildings_module import buildings
@@ -153,13 +153,14 @@ def model_vaud_agr_emissions(tpe):
     gwp_n2o = 265
 
     enteric = sum_columns(r"^agr_liv_CH4-emission_.*_enteric\[t\]$", to_mt, gwp_ch4)
-    effluents = sum_columns(
-        r"^agr_liv_CH4-emission_.*_treated\[t\]$", to_mt, gwp_ch4
-    ) + sum_columns(r"^agr_liv_N2O-emission_.*_treated\[t\]$", to_mt, gwp_n2o)
-    fertilizers = (
-        sum_columns(r"^agr_liv_N2O-emission_.*_applied\[t\]$", to_mt, gwp_n2o)
+    effluents = (
+        sum_columns(r"^agr_liv_CH4-emission_.*_treated\[t\]$", to_mt, gwp_ch4)
+        + sum_columns(r"^agr_liv_N2O-emission_.*_treated\[t\]$", to_mt, gwp_n2o)
+        + sum_columns(r"^agr_liv_N2O-emission_.*_applied\[t\]$", to_mt, gwp_n2o)
         + sum_columns(r"^agr_liv_N2O-emission_.*_pasture\[t\]$", to_mt, gwp_n2o)
-        + sum_columns(r"^agr_crop_emission_N2O-emission_fertilizer\[Mt\]$", 1, gwp_n2o)
+    )
+    fertilizers = (
+        sum_columns(r"^agr_crop_emission_N2O-emission_fertilizer\[Mt\]$", 1, gwp_n2o)
         + sum_columns(r"^agr_emissions-N2O_crop_.*\[Mt\]$", 1, gwp_n2o)
         + sum_columns(r"^agr_emissions-CH4_crop_.*\[Mt\]$", 1, gwp_ch4)
         + sum_columns(r"^agr_input-use_emissions-CO2_(liming|urea)\[Mt\]$", 1)
@@ -201,19 +202,19 @@ def model_vaud_agr_gas_emissions(tpe):
     effluents_ch4 = sum_columns(
         r"^agr_liv_CH4-emission_.*_treated\[t\]$", to_mt, gwp_ch4
     )
-    effluents_n2o = sum_columns(
-        r"^agr_liv_N2O-emission_.*_treated\[t\]$", to_mt, gwp_n2o
+    effluents_n2o = (
+        sum_columns(r"^agr_liv_N2O-emission_.*_applied\[t\]$", to_mt, gwp_n2o)
+        + sum_columns(r"^agr_liv_N2O-emission_.*_pasture\[t\]$", to_mt, gwp_n2o)
+        + sum_columns(r"^agr_liv_N2O-emission_.*_treated\[t\]$", to_mt, gwp_n2o)
     )
+
     fertilizers_co2 = sum_columns(
         r"^agr_input-use_emissions-CO2_(liming|urea)\[Mt\]$", 1
     )
     fertilizers_ch4 = sum_columns(r"^agr_emissions-CH4_crop_.*\[Mt\]$", 1, gwp_ch4)
-    fertilizers_n2o = (
-        sum_columns(r"^agr_liv_N2O-emission_.*_applied\[t\]$", to_mt, gwp_n2o)
-        + sum_columns(r"^agr_liv_N2O-emission_.*_pasture\[t\]$", to_mt, gwp_n2o)
-        + sum_columns(r"^agr_crop_emission_N2O-emission_fertilizer\[Mt\]$", 1, gwp_n2o)
-        + sum_columns(r"^agr_emissions-N2O_crop_.*\[Mt\]$", 1, gwp_n2o)
-    )
+    fertilizers_n2o = sum_columns(
+        r"^agr_crop_emission_N2O-emission_fertilizer\[Mt\]$", 1, gwp_n2o
+    ) + sum_columns(r"^agr_emissions-N2O_crop_.*\[Mt\]$", 1, gwp_n2o)
     energy_co2 = sum_columns(r"^agr_input-use_emissions-CO2_fuel\[Mt\]$", 1)
 
     frames = {
@@ -249,11 +250,45 @@ def model_vaud_agr_gas_emissions(tpe):
     return {category: frame * 10**6 for category, frame in frames.items()}
 
 
+def check_gas_totals_match_comparaison(
+    emissions_model, emissions_model_by_category, vaud_df, categories=None
+):
+    """Check that stacked gas totals match the category totals plotted in plot_comparaison."""
+    if categories is None:
+        categories = list(emissions_model_by_category.keys())
+
+    failed_categories = []
+    for category in categories:
+        gas_df = emissions_model_by_category.get(category)
+        if gas_df is not None and category in emissions_model.columns:
+            gas_total = gas_df[["CO2", "CH4", "N2O"]].sum(axis=1).reset_index(drop=True)
+            reference = (
+                emissions_model[category]
+                .reset_index(drop=True)
+                .reindex(gas_total.index)
+            )
+            if not (abs(gas_total - reference) < 1e-6).all():
+                print(f"Transition Compass gas total mismatch for: {category}")
+                print(gas_total, reference)
+                failed_categories.append(category)
+
+        vaud_cat = vaud_df[vaud_df["Catégorie"].str.lower() == category.lower()]
+        if not vaud_cat.empty:
+            vaud_gas_total = vaud_cat[["CO2", "CH4", "N2O"]].sum(axis=1)
+            if not (abs(vaud_gas_total - vaud_cat["GES"]) < 1e-6).all():
+                print(f"Bilan Carbone gas total mismatch for: {category}")
+                failed_categories.append(category)
+
+    return failed_categories
+
+
 def vaud_run():
     country = "Vaud"
+    VAUD_YEARS = [2015, 2019, 2023]
     tpe = run_model(country)
-    emissions_model = model_vaud_agr_emissions(tpe)
+    emissions_model = model_vaud_agr_emissions(tpe).loc[VAUD_YEARS]
 
+    # We have only one category for transport emissions and and heating of serre
     emissions_vaud = read_vaud_agr_values()
     energy_categories = ["véhicules agricoles", "chauffages de serres"]
     energy_vaud = (
@@ -270,26 +305,6 @@ def vaud_run():
         ignore_index=True,
     )
 
-    dic_off_to_model = {
-        "fermentation entérique": "fermentation entérique",
-        "gestion des effluents, fumiers et engrais": (
-            "gestion des effluents, fumiers et engrais"
-        ),
-        "fertilisants minéraux et pratiques agricoles": (
-            "fertilisants minéraux et pratiques agricoles"
-        ),
-        "énergie": "énergie",
-        "total": "total",
-    }
-
-    plot_comparaison(
-        emissions_model,
-        col_to_plot_vaud="GES",
-        legend_label="Émissions de GES [tCO2eq]",
-        groups=emissions_vaud.groupby(["Catégorie"]),
-        dic_off_to_model=dic_off_to_model,
-    )
-
     # Comparison per gas (CO2, CH4, N2O)
     gas_columns = {
         "CO2": "agr_emissions-CO2e-gas_CO2[Mt]",
@@ -300,7 +315,7 @@ def vaud_run():
         pd.DataFrame(
             {gas: tpe[column] for gas, column in gas_columns.items()},
             index=tpe.index,
-        )
+        ).loc[VAUD_YEARS]
         * 10**6
     )
 
@@ -319,21 +334,11 @@ def vaud_run():
     )
     emissions_vaud_gas["Catégorie"] = emissions_vaud_gas["Catégorie"].str.lower()
 
-    dic_off_to_model_gas = {
-        "co2": "CO2",
-        "ch4": "CH4",
-        "n2o": "N2O",
-    }
-    plot_comparaison(
-        emissions_model_gas,
-        col_to_plot_vaud="GES",
-        legend_label="Émissions de GES [tCO2eq]",
-        groups=emissions_vaud_gas.groupby(["Catégorie"]),
-        dic_off_to_model=dic_off_to_model_gas,
-    )
-
     # Comparison per category and per gas + total
-    emissions_model_by_category = model_vaud_agr_gas_emissions(tpe)
+    emissions_model_by_category = {
+        category: frame.loc[VAUD_YEARS]
+        for category, frame in model_vaud_agr_gas_emissions(tpe).items()
+    }
     vaud_total = emissions_vaud_categories.groupby(["Years"], as_index=False)[
         ["CO2", "CH4", "N2O", "GES"]
     ].sum()
@@ -341,18 +346,27 @@ def vaud_run():
     emissions_vaud_by_category = pd.concat(
         [emissions_vaud_categories, vaud_total], ignore_index=True
     )
+    categories = [
+        "fermentation entérique",
+        "gestion des effluents, fumiers et engrais",
+        "fertilisants minéraux et pratiques agricoles",
+        "énergie",
+        "total",
+    ]
+    check_gas_totals_match_comparaison(
+        emissions_model,
+        emissions_model_by_category,
+        emissions_vaud_by_category,
+        categories=categories,
+    )
     plot_gas_stacked_comparaison(
         emissions_model_by_category,
         emissions_vaud_by_category,
-        categories=[
-            "fermentation entérique",
-            "gestion des effluents, fumiers et engrais",
-            "fertilisants minéraux et pratiques agricoles",
-            "énergie",
-            "total",
-        ],
+        categories=categories,
         legend_label="Émissions de GES [tCO2eq]",
     )
+
+    # assert emissions_model_gas["total"].equals(emissions_model["total"])
     print("end vaud")
 
 

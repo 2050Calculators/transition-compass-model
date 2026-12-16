@@ -7,6 +7,14 @@ COLOR_MODEL = "#2a78d6"
 COLOR_OFFICIAL = "#eb6834"
 
 
+def _ordered_categories(categories):
+    """Sort categories alphabetically, keeping 'total' last."""
+    return sorted(
+        categories,
+        key=lambda name: (str(name).lower() == "total", str(name).lower()),
+    )
+
+
 def plot_comparaison(model, col_to_plot_vaud, legend_label, groups, dic_off_to_model):
     # Get the intersections of the model columns and dic_off_to_model values
     n_cols = 3
@@ -31,9 +39,13 @@ def plot_comparaison(model, col_to_plot_vaud, legend_label, groups, dic_off_to_m
     # Sort groups: total should be plotted last
     groups_list = list(groups)
 
-    groups_sorted = [g for g in groups_list if str(g[0]).lower() != "('total',)"] + [
-        g for g in groups_list if str(g[0]).lower() == "('total',)"
-    ]
+    groups_sorted = sorted(
+        groups_list,
+        key=lambda g: (
+            str(g[0][0]).lower() == "total",
+            str(g[0][0]).lower(),
+        ),
+    )
 
     n_groups = len(groups_sorted)
 
@@ -357,6 +369,7 @@ def plot_gas_stacked_comparaison(
     """Stacked bars per category: one bar per source, stacked by gas."""
     if categories is None:
         categories = list(model_gas_by_category.keys())
+    categories = _ordered_categories(categories)
 
     model_shades = {
         "CO2": "#9ec5f0",
@@ -370,8 +383,24 @@ def plot_gas_stacked_comparaison(
     }
     gases = ["CO2", "CH4", "N2O"]
 
-    figures = []
-    for category in categories:
+    n_cols = 3
+    nb_rows = max(1, math.ceil(len(categories) / n_cols))
+
+    fig = make_subplots(
+        rows=nb_rows,
+        cols=n_cols,
+        shared_xaxes=True,
+        shared_yaxes=True,
+        subplot_titles=[category.capitalize() for category in categories],
+    )
+
+    bar_width = 0.35
+    bar_offset = 0.19
+
+    for i, category in enumerate(categories):
+        row = i // n_cols + 1
+        col = i % n_cols + 1
+
         model = model_gas_by_category[category]
         model = model.loc[[year for year in model.index if year in years]]
 
@@ -380,12 +409,9 @@ def plot_gas_stacked_comparaison(
             & (vaud_df["Years"].isin(years))
         ].sort_values("Years")
 
-        bar_width = 0.35
-        bar_offset = 0.19
         model_x = model.index - bar_offset
         vaud_x = vaud_cat["Years"] + bar_offset
 
-        fig = go.Figure()
         for gas in gases:
             fig.add_trace(
                 go.Bar(
@@ -395,6 +421,7 @@ def plot_gas_stacked_comparaison(
                     width=bar_width,
                     name=f"Transition Compass - {gas}",
                     legendgroup="Transition Compass",
+                    showlegend=(i == 0),
                     marker=dict(
                         color=model_shades[gas],
                         line=dict(color="white", width=1),
@@ -403,7 +430,9 @@ def plot_gas_stacked_comparaison(
                         f"Année: %{{customdata}}<br>Transition Compass {gas}: "
                         "%{y:.2f}<extra></extra>"
                     ),
-                )
+                ),
+                row=row,
+                col=col,
             )
             fig.add_trace(
                 go.Bar(
@@ -413,6 +442,7 @@ def plot_gas_stacked_comparaison(
                     width=bar_width,
                     name=f"Bilan Carbone - {gas}",
                     legendgroup="Bilan Carbone",
+                    showlegend=(i == 0),
                     marker=dict(
                         color=vaud_shades[gas],
                         line=dict(color="white", width=1),
@@ -421,37 +451,52 @@ def plot_gas_stacked_comparaison(
                         f"Année: %{{customdata}}<br>Bilan Carbone {gas}: "
                         "%{y:.2f}<extra></extra>"
                     ),
-                )
+                ),
+                row=row,
+                col=col,
             )
 
         years_axis = sorted(set(model.index) | set(vaud_cat["Years"]))
-        fig.update_layout(
-            height=600,
-            width=1300,
-            template="plotly_white",
-            barmode="stack",
-            title=dict(
-                text=(
-                    "Comparaison entre Transition Compass et le bilan carbone "
-                    f"pour le canton de Vaud - {category.capitalize()}"
-                ),
-                x=0.5,
-                xanchor="center",
-            ),
-            xaxis_title="Année",
-            yaxis_title=legend_label,
-            font=dict(size=16),
-            legend=dict(orientation="v", yanchor="top", y=1, xanchor="left", x=1.02),
-            margin=dict(r=280, t=80),
-        )
         fig.update_xaxes(
             tickvals=years_axis,
             ticktext=[str(year) for year in years_axis],
             showgrid=True,
             gridcolor="lightgrey",
+            row=row,
+            col=col,
         )
-        fig.update_yaxes(showgrid=True, gridcolor="lightgrey")
-        fig.show()
-        figures.append(fig)
+        fig.update_yaxes(showgrid=True, gridcolor="lightgrey", row=row, col=col)
 
-    return figures
+    fig.update_layout(
+        height=420 * nb_rows,
+        width=1400,
+        template="plotly_white",
+        barmode="stack",
+        title=dict(
+            text=(
+                "Comparaison entre Transition Compass et le bilan carbone "
+                "pour le canton de Vaud"
+            ),
+            x=0.5,
+            xanchor="center",
+            y=0.98,
+            yanchor="top",
+            yref="container",
+        ),
+        font=dict(size=16),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.12,
+            xanchor="center",
+            x=0.5,
+        ),
+        margin=dict(t=130, b=140),
+    )
+
+    for row in range(1, nb_rows + 1):
+        fig.update_yaxes(title_text=legend_label, row=row, col=1)
+
+    fig.show()
+
+    return fig
