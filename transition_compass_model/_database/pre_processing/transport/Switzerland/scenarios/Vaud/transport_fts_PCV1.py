@@ -39,11 +39,11 @@ def run(DM_transport, country_list, years_ots, years_fts):
     # 3.3% velo et 5% marche
     obj_PCV2_2050 = {"TIM": 0.53, "TP": 0.38, "MA": 0.09}
 
-    dm_modal_share_3 = DM_transport["fts"]["passenger_modal-share"][3].copy()
-    idx_fts = dm_modal_share_3.idx
+    dm_modal_share_2 = DM_transport["fts"]["passenger_modal-share"][2].copy()
+    idx_fts = dm_modal_share_2.idx
     i_vd = idx_fts["Vaud"]
     i_var = idx_fts["tra_passenger_modal-share"]
-    dm_modal_share_3.array[i_vd, ...] = np.nan
+    dm_modal_share_2.array[i_vd, ...] = np.nan
 
     # 2050: CITEC values, split within each group as in 2023
     for key, cat in cat_dict.items():
@@ -51,7 +51,7 @@ def run(DM_transport, country_list, years_ots, years_fts):
         dm_modal_ots_cat.normalise(dim="Categories1", inplace=True, keep_original=False)
         idx_cat = dm_modal_ots_cat.idx
         for mode in cat:
-            dm_modal_share_3.array[i_vd, idx_fts[2050], i_var, idx_fts[mode]] = (
+            dm_modal_share_2.array[i_vd, idx_fts[2050], i_var, idx_fts[mode]] = (
                 obj_PCV2_2050[key]
                 * dm_modal_ots_cat.array[
                     idx_cat["Vaud"], idx_cat[2023], i_var, idx_cat[mode]
@@ -59,9 +59,9 @@ def run(DM_transport, country_list, years_ots, years_fts):
             )
     values_2050 = {"walk": 0.05, "bike": 0.04}
     for key, values in values_2050.items():
-        dm_modal_share_3.array[i_vd, idx_fts[2050], i_var, idx_fts[key]] = values
-    dm_modal_share_3 = line_from_baseyear(
-        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+        dm_modal_share_2.array[i_vd, idx_fts[2050], i_var, idx_fts[key]] = values
+    dm_modal_share_2 = line_from_baseyear(
+        dm_modal_share_2, dm_modal_share_ots, countries=["Vaud"]
     )
 
     # Get respective share of public transport in 2023 to keep the same proportion in 2030
@@ -81,32 +81,32 @@ def run(DM_transport, country_list, years_ots, years_fts):
 
     # 2030: TP targets, the other modes scaled so that the shares sum to 1
     for key, values in values_pcv2_2030.items():
-        dm_modal_share_3.array[i_vd, idx_fts[2030], i_var, idx_fts[key]] = values
-    dm_modal_share_3.normalise_non_fixed_values(cat_dict["TP"], idx_fts[2030])
+        dm_modal_share_2.array[i_vd, idx_fts[2030], i_var, idx_fts[key]] = values
+    dm_modal_share_2.normalise_non_fixed_values(cat_dict["TP"], idx_fts[2030])
 
     # 2035-2045: straight line between 2030 and 2050
-    dm_modal_share_3.array[i_vd, idx_fts[2035] : idx_fts[2050], i_var, :] = np.nan
-    dm_modal_share_3 = line_from_baseyear(
-        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+    dm_modal_share_2.array[i_vd, idx_fts[2035] : idx_fts[2050], i_var, :] = np.nan
+    dm_modal_share_2 = line_from_baseyear(
+        dm_modal_share_2, dm_modal_share_ots, countries=["Vaud"]
     )
 
     # 2035: bike target, the other modes scaled so that the shares sum to 1
     for key, values in values_pcv2_2035.items():
-        dm_modal_share_3.array[i_vd, idx_fts[2035], i_var, idx_fts[key]] = values
-    dm_modal_share_3.normalise_non_fixed_values(["bike"], idx_fts[2035])
+        dm_modal_share_2.array[i_vd, idx_fts[2035], i_var, idx_fts[key]] = values
+    dm_modal_share_2.normalise_non_fixed_values(["bike"], idx_fts[2035])
 
     # 2040, 2045: straight line between 2035 and 2050
-    dm_modal_share_3.array[i_vd, idx_fts[2040] : idx_fts[2050], i_var, :] = np.nan
-    dm_modal_share_3 = line_from_baseyear(
-        dm_modal_share_3, dm_modal_share_ots, countries=["Vaud"]
+    dm_modal_share_2.array[i_vd, idx_fts[2040] : idx_fts[2050], i_var, :] = np.nan
+    dm_modal_share_2 = line_from_baseyear(
+        dm_modal_share_2, dm_modal_share_ots, countries=["Vaud"]
     )
-    dm_modal_share_3.normalise(dim="Categories1", inplace=True)
+    dm_modal_share_2.normalise(dim="Categories1", inplace=True)
 
     DM_fts["fts"]["passenger_modal-share"] = {
         1: DM_transport["fts"]["passenger_modal-share"][1],
-        2: dm_modal_share_3,
-        3: dm_modal_share_3,
-        4: dm_modal_share_3,
+        2: dm_modal_share_2,
+        3: dm_modal_share_2,
+        4: dm_modal_share_2,
     }
 
     # ======================  OCCUPANCY  ========================================================
@@ -332,9 +332,9 @@ def run(DM_transport, country_list, years_ots, years_fts):
         {"Years": dm_new_tech_share_4.col_labels["Years"]}
     )
     DM_fts["fts"]["passenger_technology-share_new"] = {
-        1: dm_new_tech_share_2_PVC,
-        2: dm_new_tech_share_1,  # Extropolation sur les années récentes donne une pente plus grande que ce que simon a calculé pour le PCV juste échange pour l'instant.
-        3: dm_new_tech_share_1,
+        1: DM_transport["fts"]["passenger_technology-share_new"][1],
+        2: dm_new_tech_share_2_PVC,  # Extropolation sur les années récentes donne une pente plus grande que ce que simon a calculé pour le PCV juste échange pour l'instant.
+        3: dm_new_tech_share_2_PVC,
         4: dm_new_tech_share_trend_4_fts,
     }
 
