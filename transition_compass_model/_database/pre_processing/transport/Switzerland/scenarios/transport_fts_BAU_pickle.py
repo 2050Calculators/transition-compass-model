@@ -114,7 +114,7 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     dm_fleet_new_tech_share = linear_fit_ratio(
         dm_fleet_new_tech_share,
         years_fts,
-        [2018, base_year],
+        [2015, base_year],
         category_to_normalise="Categories2",
     )
     # dm_fleet_new_tech_share.fill_nans("Years")

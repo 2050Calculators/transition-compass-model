@@ -740,11 +740,6 @@ def get_new_vehicle_efficiency_co2(file: str, agency: str, dataflow: str, var_na
     utils.rename_swiss_stats_cantons(dm_veh_eff)
     dm_veh_eff_raw = dm_veh_eff.copy()
 
-    # mask = dm_veh_eff.array == 0
-    # dm_veh_eff.array[mask] = np.nan
-    # Distribute Inconnu on other categories based on their share
-    # Remove fuel type "Autre" (there are only very few car in this category)
-
     # Flat extrapolation data is bad before 2021 so backstage it
     dm_veh_eff.filter({"Years": list(range(2021, years_ots[-1] + 1))}, inplace=True)
     years_to_add = [
@@ -752,7 +747,6 @@ def get_new_vehicle_efficiency_co2(file: str, agency: str, dataflow: str, var_na
     ]
     dm_veh_eff.add(np.nan, dummy=True, col_label=years_to_add, dim="Years")
     dm_veh_eff.sort(dim="Years")
-    dm_veh_eff.fill_nans(dim_to_interp="Years")
 
     dm_veh_eff.drop(dim="Categories2", col_label="No data/unknown")
     # For BEV electric consumption check get_vehicle_electric_efficiency
@@ -793,6 +787,12 @@ def get_new_vehicle_efficiency_co2(file: str, agency: str, dataflow: str, var_na
     dm_veh_eff.group_all(dim="Categories2")
 
     dm_veh_eff.change_unit(var_name, 1, old_unit="%", new_unit="gCO2/km")
+
+    # A zero weighted average means there were no valid new registrations for this
+    # (country, technology, year) (e.g. no new gas cars): treat it as missing and
+    # interpolate/extrapolate over Years rather than keeping 0 gCO2/km.
+    dm_veh_eff.array[dm_veh_eff.array == 0] = np.nan
+    dm_veh_eff.fill_nans(dim_to_interp="Years")
 
     # Add LDV
     dm_veh_eff_LDV = DataMatrix.based_on(
