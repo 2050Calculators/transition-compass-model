@@ -105,7 +105,7 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
             {"Years": years_fts}
         )
 
-    # SECTION Technology share new fleet fts
+    # SECTION Technology share new fleet fts #####
     # For tech share we don't need the forecasting because it is computed from new_fleet
     dm_fleet_new_tech_share = DM_transport_wo_aviation["ots"][
         "passenger_technology-share_new"
@@ -194,9 +194,8 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
     dm_veh_new_eff = DM_transport_wo_aviation["ots"][
         "passenger_veh-efficiency_new"
     ].copy()
-    dm_veh_new_eff.add(np.nan, dim="Years", dummy=True, col_label=years_fts)
-    dm_veh_new_eff.fill_nans(dim_to_interp="Years")
-    dm_veh_new_eff.filter({"Years": years_fts}, inplace=True)
+    based_on_years = create_years_list(2000, 2019, 1)
+    linear_fitting(dm_veh_new_eff, years_fts, based_on=based_on_years)
 
     DM_transport_wo_aviation["fts"]["passenger_veh-efficiency_new"] = dict()
     for lev in range(4):
