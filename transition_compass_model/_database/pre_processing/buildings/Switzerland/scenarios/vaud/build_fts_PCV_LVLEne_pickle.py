@@ -87,8 +87,8 @@ def compute_renovation_loi_energie(
 
     Returns:
         DataMatrix: DM_buildings["fts"]["building-renovation-rate"]["bld_renovation-rate"] for lever 3
-        float: proportion between 0 and 1 of the E buildings renovated over the total buoildings renovated before 2035
-        float: proportion between 0 and 1 of the E buildings renovated over the total buoildings renovated before 2040
+        float: proportion between 0 and 1 of the E buildings renovated over the total buildings renovated before 2035
+        float: proportion between 0 and 1 of the E buildings renovated over the total buildings renovated before 2040
         float: proportion between 0 and 1 of the E proportion of the area for  multi households buildings F and G that must be renovated over the total area of multi households buldings
     """
 
@@ -484,7 +484,7 @@ def run(
     dataflow = "DF_GWS_REG7"
     this_dir = os.path.dirname(os.path.abspath(__file__))
     file = file = os.path.join(
-        this_dir, "../data/bld_floor-area_stock_all_cantons_swiss_stat.pickle"
+        this_dir, "../../data/bld_floor-area_stock_all_cantons_swiss_stat.pickle"
     )
     dm_stock_area, dm_num_bld, dm_num_bld_per_size_per_type = (
         extract_stock_floor_area_num_bld(file, agency, dataflow)
@@ -854,8 +854,7 @@ def run(
         ] = dm_hotwater_fts_2.copy()
 
     this_dir = os.path.dirname(os.path.abspath(__file__))
-    # !FIXME: use the actual values and not the calibration factor
-    file = os.path.join(this_dir, "../../../../data/datamatrix/buildings.pickle")
+    file = os.path.join(this_dir, "../../../../../data/datamatrix/buildings.pickle")
 
     my_pickle_dump(DM_buildings, file)
     sort_pickle(file)
@@ -869,7 +868,6 @@ if __name__ == "__main__":
     )
 
     this_dir = os.path.dirname(os.path.abspath(__file__))
-    # !FIXME: use the actual values and not the calibration factor
     file = os.path.join(this_dir, "../../../../data/datamatrix/buildings.pickle")
     with open(file, "rb") as handle:
         DM_buildings = pickle.load(handle)

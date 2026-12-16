@@ -2,8 +2,10 @@ import os
 import pickle
 
 import numpy as np
-from scenarios.build_fts_PCV_LVLEne_pickle import update_heating_change_proportion
 
+from transition_compass_model._database.pre_processing.buildings.Switzerland.scenarios.vaud.build_fts_PCV_LVLEne_pickle import (
+    update_heating_change_proportion,
+)
 from transition_compass_model.model.common.auxiliary_functions import (
     my_pickle_dump,
     sort_pickle,
