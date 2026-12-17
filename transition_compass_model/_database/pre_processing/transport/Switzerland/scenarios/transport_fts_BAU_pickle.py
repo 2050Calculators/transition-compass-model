@@ -107,20 +107,29 @@ def run(DM_transport_wo_aviation, country_list, years_ots, years_fts, DM_aviatio
 
     # SECTION Technology share new fleet fts #####
     # For tech share we don't need the forecasting because it is computed from new_fleet
+    # 2 BAU scenarios one considering no more increase of sales like the last 2 years and one tendency of last 10 years
     dm_fleet_new_tech_share = DM_transport_wo_aviation["ots"][
         "passenger_technology-share_new"
     ].copy()
     dm_fleet_new_tech_share.add(np.nan, dim="Years", col_label=years_fts, dummy=True)
+    # Lever 1 constant
+    dm_fleet_new_tech_share1 = dm_fleet_new_tech_share.copy()
+    dm_fleet_new_tech_share1.fill_nans("Years")
+
+    DM_transport_wo_aviation["fts"]["passenger_technology-share_new"] = dict()
+    DM_transport_wo_aviation["fts"]["passenger_technology-share_new"][1] = (
+        dm_fleet_new_tech_share1.filter({"Years": years_fts})
+    )
+
+    # Lever 2 extrapolation of last 10 years
     dm_fleet_new_tech_share = linear_fit_ratio(
         dm_fleet_new_tech_share,
         years_fts,
         [2015, base_year],
         category_to_normalise="Categories2",
     )
-    # dm_fleet_new_tech_share.fill_nans("Years")
 
-    DM_transport_wo_aviation["fts"]["passenger_technology-share_new"] = dict()
-    for lev in range(4):
+    for lev in range(1, 4):
         DM_transport_wo_aviation["fts"]["passenger_technology-share_new"][lev + 1] = (
             dm_fleet_new_tech_share.filter({"Years": years_fts})
         )

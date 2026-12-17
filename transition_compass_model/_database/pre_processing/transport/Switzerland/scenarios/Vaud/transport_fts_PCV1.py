@@ -333,8 +333,10 @@ def run(DM_transport, country_list, years_ots, years_fts):
     )
     DM_fts["fts"]["passenger_technology-share_new"] = {
         1: DM_transport["fts"]["passenger_technology-share_new"][1],
-        2: dm_new_tech_share_2_PVC,  # Extropolation sur les années récentes donne une pente plus grande que ce que simon a calculé pour le PCV juste échange pour l'instant.
-        3: dm_new_tech_share_2_PVC,
+        2: DM_transport["fts"]["passenger_technology-share_new"][
+            2
+        ],  # Extropolation sur les années récentes donne une pente plus grande que ce que simon a calculé pour le PCV juste échange pour l'instant.
+        3: DM_transport["fts"]["passenger_technology-share_new"][2],
         4: dm_new_tech_share_trend_4_fts,
     }
 
