@@ -166,10 +166,23 @@ def plot_comparaison(model, col_to_plot_vaud, legend_label, groups, dic_off_to_m
         height=360 * nb_rows,
         width=1100,
         template="plotly_white",
-        title="Comparaison entre Transition Compass et le bilan carbone pour le canton de Vaud",
+        title=dict(
+            text="Comparaison entre Transition Compass et le bilan carbone pour le canton de Vaud",
+            x=0.5,
+            xanchor="center",
+            y=0.98,
+            yanchor="top",
+            yref="container",
+        ),
         font=dict(size=16),
-        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="center", x=0.5),
-        margin=dict(t=100, b=70),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.1,
+            xanchor="center",
+            x=0.5,
+        ),
+        margin=dict(t=130, b=70),
     )
 
     fig.update_xaxes(title_text="", showgrid=True, gridcolor="lightgrey")
@@ -198,10 +211,11 @@ def plot_comparaison(model, col_to_plot_vaud, legend_label, groups, dic_off_to_m
 
     fig_ratio.update_layout(
         template="plotly_white",
-        width=1100,
+        width=1300,
         height=550,
+        title=f"Pourcentage de différence d'{legend_label} entre le canton de Vaud et transition Compass ",
         xaxis_title="Année",
-        yaxis_title="Différence (%)",
+        yaxis_title=f"Différence d'{legend_label} (%)",
         font=dict(size=16),
         barmode="overlay",
         legend=dict(orientation="v", yanchor="top", y=1, xanchor="left", x=1.02),
@@ -224,3 +238,220 @@ def plot_comparaison(model, col_to_plot_vaud, legend_label, groups, dic_off_to_m
 def from_unit_to_other_unit_and_total(df, conv_factor=10**6):
     df["total"] = df.sum(axis=1)
     return df * conv_factor
+
+
+def plot_gas_comparaison(
+    model_gas_by_category,
+    vaud_df,
+    categories=None,
+    legend_label="Émissions de GES [tCO2eq]",
+    years=(2015, 2019, 2023),
+):
+    """Plot model vs Vaud emissions per category, with one line per gas + their sum."""
+    if categories is None:
+        categories = list(model_gas_by_category.keys())
+
+    colors = {
+        "Bilan Carbone": COLOR_OFFICIAL,
+        "Transition Compass": COLOR_MODEL,
+    }
+    line_styles = {
+        "CO2": "solid",
+        "CH4": "dash",
+        "N2O": "dot",
+        "Total": "dashdot",
+    }
+    vaud_columns = {
+        "CO2": "CO2",
+        "CH4": "CH4",
+        "N2O": "N2O",
+        "Total": "GES",
+    }
+
+    figures = []
+    for category in categories:
+        model = model_gas_by_category[category]
+        model = model.loc[[year for year in model.index if year in years]]
+
+        vaud_cat = vaud_df[
+            (vaud_df["Catégorie"].str.lower() == category.lower())
+            & (vaud_df["Years"].isin(years))
+        ].sort_values("Years")
+
+        fig = go.Figure()
+        for gas in ["CO2", "CH4", "N2O", "Total"]:
+            line_width = 3 if gas == "Total" else 2
+            fig.add_trace(
+                go.Scatter(
+                    x=vaud_cat["Years"],
+                    y=vaud_cat[vaud_columns[gas]],
+                    mode="lines+markers",
+                    name=f"Bilan Carbone - {gas}",
+                    legendgroup=gas,
+                    line=dict(
+                        color=colors["Bilan Carbone"],
+                        dash=line_styles[gas],
+                        width=line_width,
+                    ),
+                    marker=dict(size=8),
+                    hovertemplate=(
+                        f"Année: %{{x}}<br>Bilan Carbone {gas}: "
+                        "%{y:.2f}<extra></extra>"
+                    ),
+                )
+            )
+            if gas in model.columns:
+                fig.add_trace(
+                    go.Scatter(
+                        x=model.index,
+                        y=model[gas],
+                        mode="lines+markers",
+                        name=f"Transition Compass - {gas}",
+                        legendgroup=gas,
+                        line=dict(
+                            color=colors["Transition Compass"],
+                            dash=line_styles[gas],
+                            width=line_width,
+                        ),
+                        marker=dict(size=8),
+                        hovertemplate=(
+                            f"Année: %{{x}}<br>Transition Compass {gas}: "
+                            "%{y:.2f}<extra></extra>"
+                        ),
+                    )
+                )
+
+        fig.update_layout(
+            height=600,
+            width=1300,
+            template="plotly_white",
+            title=dict(
+                text=(
+                    "Comparaison entre Transition Compass et le bilan carbone "
+                    f"pour le canton de Vaud - {category.capitalize()}"
+                ),
+                x=0.5,
+                xanchor="center",
+            ),
+            xaxis_title="Année",
+            yaxis_title=legend_label,
+            font=dict(size=16),
+            legend=dict(orientation="v", yanchor="top", y=1, xanchor="left", x=1.02),
+            margin=dict(r=280, t=80),
+        )
+        fig.update_xaxes(showgrid=True, gridcolor="lightgrey")
+        fig.update_yaxes(showgrid=True, gridcolor="lightgrey")
+        fig.show()
+        figures.append(fig)
+
+    return figures
+
+
+def plot_gas_stacked_comparaison(
+    model_gas_by_category,
+    vaud_df,
+    categories=None,
+    legend_label="Émissions de GES [tCO2eq]",
+    years=(2015, 2019, 2023),
+):
+    """Stacked bars per category: one bar per source, stacked by gas."""
+    if categories is None:
+        categories = list(model_gas_by_category.keys())
+
+    model_shades = {
+        "CO2": "#9ec5f0",
+        "CH4": COLOR_MODEL,
+        "N2O": "#1b4f8a",
+    }
+    vaud_shades = {
+        "CO2": "#f5b79e",
+        "CH4": COLOR_OFFICIAL,
+        "N2O": "#a8431c",
+    }
+    gases = ["CO2", "CH4", "N2O"]
+
+    figures = []
+    for category in categories:
+        model = model_gas_by_category[category]
+        model = model.loc[[year for year in model.index if year in years]]
+
+        vaud_cat = vaud_df[
+            (vaud_df["Catégorie"].str.lower() == category.lower())
+            & (vaud_df["Years"].isin(years))
+        ].sort_values("Years")
+
+        bar_width = 0.35
+        bar_offset = 0.19
+        model_x = model.index - bar_offset
+        vaud_x = vaud_cat["Years"] + bar_offset
+
+        fig = go.Figure()
+        for gas in gases:
+            fig.add_trace(
+                go.Bar(
+                    x=model_x,
+                    y=model[gas],
+                    customdata=model.index,
+                    width=bar_width,
+                    name=f"Transition Compass - {gas}",
+                    legendgroup="Transition Compass",
+                    marker=dict(
+                        color=model_shades[gas],
+                        line=dict(color="white", width=1),
+                    ),
+                    hovertemplate=(
+                        f"Année: %{{customdata}}<br>Transition Compass {gas}: "
+                        "%{y:.2f}<extra></extra>"
+                    ),
+                )
+            )
+            fig.add_trace(
+                go.Bar(
+                    x=vaud_x,
+                    y=vaud_cat[gas],
+                    customdata=vaud_cat["Years"],
+                    width=bar_width,
+                    name=f"Bilan Carbone - {gas}",
+                    legendgroup="Bilan Carbone",
+                    marker=dict(
+                        color=vaud_shades[gas],
+                        line=dict(color="white", width=1),
+                    ),
+                    hovertemplate=(
+                        f"Année: %{{customdata}}<br>Bilan Carbone {gas}: "
+                        "%{y:.2f}<extra></extra>"
+                    ),
+                )
+            )
+
+        years_axis = sorted(set(model.index) | set(vaud_cat["Years"]))
+        fig.update_layout(
+            height=600,
+            width=1300,
+            template="plotly_white",
+            barmode="stack",
+            title=dict(
+                text=(
+                    "Comparaison entre Transition Compass et le bilan carbone "
+                    f"pour le canton de Vaud - {category.capitalize()}"
+                ),
+                x=0.5,
+                xanchor="center",
+            ),
+            xaxis_title="Année",
+            yaxis_title=legend_label,
+            font=dict(size=16),
+            legend=dict(orientation="v", yanchor="top", y=1, xanchor="left", x=1.02),
+            margin=dict(r=280, t=80),
+        )
+        fig.update_xaxes(
+            tickvals=years_axis,
+            ticktext=[str(year) for year in years_axis],
+            showgrid=True,
+            gridcolor="lightgrey",
+        )
+        fig.update_yaxes(showgrid=True, gridcolor="lightgrey")
+        fig.show()
+        figures.append(fig)
+
+    return figures

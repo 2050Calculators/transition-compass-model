@@ -238,3 +238,4 @@ transition_compass_model/model/common/compare_dm.py
 scripts/output/
 scripts/data/
 AGENTS.md
+/transition_compass_model/_database/pre_processing/buildings/Switzerland/data
