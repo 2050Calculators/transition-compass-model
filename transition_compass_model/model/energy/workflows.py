@@ -357,9 +357,18 @@ def scale_capacity_factors_to_history(
     # yearly) so their yearly mean is the Swiss observed factor (~0.10, ~0.20). The
     # capacity levers convert production targets to MW with this same factor
     # (power_fts_capacity_levers_CH.py), so the solve gives back the targets.
+    # Hydro gets the same treatment (DAM ~0.234 -> ~0.26, RIVER ~0.484 -> ~0.47), which
+    # keeps every month below 1, unlike the old flat 1.3/1.4 factors.
     if country_prod != "Switzerland":
         return
-    for tech, category in [("PV", "PV-roof"), ("WIND", "WindOn")]:
+    for tech, category in [
+        ("PV", "PV-roof"),
+        ("WIND", "WindOn"),
+        ("HYDRO_DAM", "Dam"),
+        ("NEW_HYDRO_DAM", "Dam"),
+        ("HYDRO_RIVER", "RoR"),
+        ("NEW_HYDRO_RIVER", "RoR"),
+    ]:
         cf_model = sum(
             pyo.value(m.c_p_t[tech, t]) * pyo.value(m.t_op[t]) for t in m.PERIODS
         ) / pyo.value(m.total_time)
