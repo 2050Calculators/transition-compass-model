@@ -6,7 +6,10 @@ import numpy as np
 import pandas as pd
 
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
-from transition_compass_model.model.energy.workflows import PMAX_SHARE_CATEGORIES
+from transition_compass_model.model.energy.workflows import (
+    PMAX_SHARE_CATEGORIES,
+    local_capacity_factor,
+)
 
 # EP2050+ Technischer Bericht data tables (same zip the transport preprocessing reads).
 EP2050_TABLES_ZIP = os.path.join(
@@ -23,10 +26,6 @@ EP2050_RENEWABLE_LABELS = {
     "WindOn": "Windenergie",
     "PV-roof": "Photovoltaik",
 }
-
-# Number of last ots years over which the local capacity factor is averaged (smooths out
-# good/bad wind and sun years).
-CAPACITY_FACTOR_N_YEARS = 5
 
 # lever name -> dm_capacity Category1
 lever_categories = {
@@ -115,23 +114,6 @@ def extract_EP2050_production_TWh(label, year):
     return float(value_row[year_col])
 
 
-def local_capacity_factor(dm_capacity, dm_production, category, years_ots):
-    # Swiss observed capacity factor = production / (mid-year installed capacity * 8760 h),
-    # averaged over the last ots years. Mid-year capacity (mean of the end of the previous
-    # and the current year) matters for fast-growing PV (~35%/yr): dividing by year-end
-    # capacity biases the factor low. Production and capacity are both BFE "Netz+Insel"
-    # totals, so PV self-consumption is included in both.
-    cf = []
-    for year in years_ots[-CAPACITY_FACTOR_N_YEARS:]:
-        cap_mid_mw = 0.5 * (
-            dm_capacity["Switzerland", year - 1, "pow_existing-capacity", category]
-            + dm_capacity["Switzerland", year, "pow_existing-capacity", category]
-        )
-        prod_mwh = dm_production["Switzerland", year, "pow_production", category] * 1e6
-        cf.append(prod_mwh / (cap_mid_mw * 8760))
-    return float(np.mean(cf))
-
-
 def run(dm_capacity, dm_production, reactor_list, years_ots, years_fts):
     # ots/fts structure matching the rest of the codebase (e.g. transport_preprocessing_CH.py):
     # DM["ots"][lever] = real historical value, DM["fts"][lever][level] = one DataMatrix per
@@ -213,9 +195,9 @@ def run(dm_capacity, dm_production, reactor_list, years_ots, years_fts):
     # EP2050+ publishes wind/PV as production (Abb. 178, TWh), not capacity, so level 4 is
     # that production divided by the local capacity factor. Nexus-e's Pmax (11.9 GW wind,
     # 47 GW PV) is far above EP2050+ and is no longer used for the levers.
-    # Note: the model's own capacity factors (c_p_t in ses_main.json: WIND ~0.23, PV ~0.11)
-    # are slightly higher than the local ones (~0.20, ~0.10), so the solved production at
-    # level 4 ends up a bit above EP2050+'s figures.
+    # The solver's wind/PV profiles are scaled to this same local factor
+    # (scale_capacity_factors_to_history in energy workflows.py), so level 4 solves back
+    # to EP2050+'s production, up to curtailment.
     for lever_name in ["onshore-wind-capacity", "pv-capacity"]:
         category = lever_categories[lever_name]
         level1_value = dm_capacity[

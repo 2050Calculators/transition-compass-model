@@ -8,7 +8,6 @@ import warnings
 from os import listdir
 from os.path import isfile, join
 
-import deepl
 import numpy as np
 import pandas as pd
 import requests
@@ -1771,18 +1770,6 @@ def save_url_to_file(file_url, local_filename):
         if os.path.exists(tmp_filename):
             os.remove(tmp_filename)
     print(f"File downloaded successfully as {local_filename}")
-
-
-def translate_text(text):
-    # Initialize the Deepl Translator
-    deepl_api_key = "9ecffb3f-5386-4254-a099-8bfc47167661:fx"
-    translator = deepl.Translator(deepl_api_key)
-    if isinstance(text, str):
-        translation = translator.translate_text(text, target_lang="EN-GB")
-        out = translation.text
-    else:
-        out = text
-    return out
 
 
 def df_excel_to_dm(
