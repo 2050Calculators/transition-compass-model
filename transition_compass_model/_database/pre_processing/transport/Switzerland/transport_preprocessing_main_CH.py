@@ -228,10 +228,6 @@ DM_transport = fts_PCV1_pickle_run(DM_transport, country_list, years_ots, years_
 DM_transport = fts_PCV2_pickle_run(DM_transport, country_list, years_ots, years_fts)
 
 
-###### SCHWYZ ######
-print("Compile pickle Schwyz fts PCS scenarios")
-DM_transport = fts_schwyz_pcs_run(DM_transport, lev=2)
-
 ###### ALL CANTONS #####
 print("Compile pickle  DLS scenario - Lever 4")
 DM_transport = DLS_pickle_run(DM_transport, lev=4)
@@ -239,5 +235,10 @@ DM_transport = DLS_pickle_run(DM_transport, lev=4)
 DM_transport = tra_techchnology_fts_run(DM_transport, lev=4)
 
 DM_transport = fts_fill_pickle_run(DM_transport, country_list, years_ots, years_fts)
+
+###### SCHWYZ ######
+# After the generic fill, so that its levers 3 and 4 overwrite only the Schwyz rows
+print("Compile pickle Schwyz fts PCS scenarios")
+DM_transport = fts_schwyz_pcs_run(DM_transport)
 
 print("Hello")

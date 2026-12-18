@@ -1,21 +1,54 @@
 import os
 import pickle
 
-import deepl
 import numpy as np
 import pandas as pd
 import requests
 
 from transition_compass_model.model.common.io_database import database_to_dm
 
-# Initialize the Deepl Translator
-deepl_api_key = "9ecffb3f-5386-4254-a099-8bfc47167661:fx"
-translator = deepl.Translator(deepl_api_key)
+# Fixed German -> English labels of the BFE energy balance (ogd115_gest_bilanz.csv).
+# They reproduce the earlier DeepL output stored in data/energy.pickle, mistranslations
+# included ("Lagerveränderung" -> "Bearing change"), so variable names stay the same.
+# A KeyError means a new BFE edition changed a label: add it here.
+DE_TO_EN = {
+    # Rubrik (use)
+    "Bruttoverbrauch": "Gross consumption",
+    "Eigenverbrauch des Energiesektors, Netzverluste, Verbrauch der Speicherungen": "Self-consumption of the energy sector, grid losses, consumption of storage systems",
+    "Endverbrauch - Dienstleistungen": "Final consumption - Services",
+    "Endverbrauch - Haushalte": "Final consumption - households",
+    "Endverbrauch - Industrie": "Final consumption - Industry",
+    "Endverbrauch - Statistische Differenz inkl. Landwirtschaft": "Final consumption - statistical difference incl. agriculture",
+    "Endverbrauch - Total": "Final consumption - Total",
+    "Endverbrauch - Verkehr": "Final consumption - Transport",
+    "Energieumwandlung - Diverse Erneuerbare": "Energy conversion - Various renewables",
+    "Energieumwandlung - Gaswerke": "Energy conversion - Gas plants",
+    "Energieumwandlung - Kernkraftwerke": "Energy conversion - Nuclear power plants",
+    "Energieumwandlung - Raffinerien": "Energy conversion - Refineries",
+    "Energieumwandlung - Wasserkraftwerke": "Energy conversion - hydroelectric power stations",
+    "Energieumwandlung - konventionell-thermische Kraft-, Fernheiz- und Fernheizkraftwerke": "Energy conversion - conventional-thermal power, district heating and district heating power plants",
+    "Export": "Export",
+    "Import": "Import",
+    "Inlandproduktion": "Domestic production",
+    "Lagerveränderung": "Bearing change",
+    "Nichtenergetischer Verbrauch": "Non-energy consumption",
+    # Energietraeger (energy source)
+    "Elektrizität": "Electricity",
+    "Erdölprodukte": "Petroleum products",
+    "Fernwärme": "District heating",
+    "Gas": "Gas",
+    "Holzenergie": "Wood energy",
+    "Kernbrennstoffe": "Nuclear fuels",
+    "Kohle": "Coal",
+    "Müll und Industrieabfälle": "Waste and industrial waste",
+    "Rohöl": "Crude oil",
+    "Uebrige erneuerbare Energien": "Other renewable energies",
+    "Wasserkraft": "Hydropower",
+}
 
 
 def translate_text(text):
-    translation = translator.translate_text(text, target_lang="EN-GB")
-    return translation.text
+    return DE_TO_EN[text]
 
 
 def create_ots_years_list(years_setting):
@@ -33,7 +66,6 @@ def create_ots_years_list(years_setting):
 
 def extract_energy_data(file_url, local_filename, baseyear, years_ots, outfile_dm):
     # If the routine had already run and the dm was created, it skips everything and it just loads the dm
-    # this is mainly done to avoid calling deepl on repeat which only allows a limited number of calls
     if not os.path.exists(outfile_dm):
         response = requests.get(file_url, stream=True)
         if not os.path.exists(local_filename):
@@ -66,11 +98,11 @@ def extract_energy_data(file_url, local_filename, baseyear, years_ots, outfile_d
         for col in df.columns:
             df[col] = df[col].str.lstrip('"')
 
-        # Use deepl to translate variables from de to en
+        # Translate variables from de to en
         variables_de = list(set(df["Variable"]))
         variables_en = [translate_text(var) for var in variables_de]
         var_dict = dict(zip(variables_de, variables_en))
-        # Use deepl to translate description from de to en
+        # Translate description from de to en
         description_de = list(set(df["Description"]))
         description_en = [translate_text(var) for var in description_de]
         cat_dict = dict(zip(description_de, description_en))

@@ -1,7 +1,6 @@
 import os
 import pickle
 
-import deepl
 import faostat
 import numpy as np
 import pandas as pd
@@ -22,18 +21,30 @@ from transition_compass_model.model.common.constant_data_matrix_class import (
 )
 from transition_compass_model.model.common.data_matrix_class import DataMatrix
 
-# Initialize the Deepl Translator
-deepl_api_key = "9ecffb3f-5386-4254-a099-8bfc47167661:fx"
-translator = deepl.Translator(deepl_api_key)
+# Fixed German -> English labels of the BFE wood-energy statistics (sheets M and R).
+# They used to come from DeepL; the English names are the ones the renames below expect.
+# A KeyError means a new BFE edition changed a label: add it here.
+DE_TO_EN = {
+    "Haushalte": "Households",
+    "Land- / Forstwirtschaft": "Agriculture / Forestry",
+    "Fernwärme": "District heating",
+    "Dienstleistungen": "services",
+    "Industrie / Gewerbe": "Industry / Trade",
+    "Alle Anlagenkategorien (Kat. 1 - 20)": "All system categories (Cat. 1 - 20)",
+    "Elektrizität": "Electricity",
+    "Summe inkl. KVA (Kat 1-20)": "Total incl. KVA (Cat 1-20)",
+    "Summe ohne KVA (Kat 1-19)": "Total without KVA (Cat 1-19)",
+    "Altholz ohne KVA (ohne Kat 20)": "Waste wood without MSWI (without cat. 20)",
+    "Altholz in KVA (nur Kat 20)": "Waste wood in MSWI (only cat. 20)",
+    "Restholz aus Holzverarbeitungsbetrieben": "Residual wood from wood processing plants",
+    "Holzpellets *)": "Wood pellets *)",
+    "Naturbelassenes Stückholz": "Natural logs",
+    "Naturbelassenes nichtstückiges Holz": "Natural non-chunky wood",
+}
 
 
 def translate_text(text):
-    if isinstance(text, str):
-        translation = translator.translate_text(text, target_lang="EN-GB")
-        out = translation.text
-    else:
-        out = text
-    return out
+    return DE_TO_EN[text] if isinstance(text, str) else text
 
 
 ##########################################################################################################
@@ -134,7 +145,7 @@ def get_wood_energy_by_sector(file_url, local_filename):
     ### translate
     new_names = ["Years"]
     for i in range(1):
-        # Use deepl to translate variables from de to en
+        # Translate variables from de to en
         variables_de = list(set(df[df.columns[i]]))
         variables_en = [translate_text(var) for var in variables_de]
         var_dict = dict(zip(variables_de, variables_en))
@@ -197,7 +208,7 @@ def get_wood_energy_by_use(file_url, local_filename, clean_local_filename):
         ### translate
         new_names = ["Years"]
         for i in range(1):
-            # Use deepl to translate variables from de to en
+            # Translate variables from de to en
             variables_de = list(set(df[df.columns[i]]))
             variables_en = [translate_text(var) for var in variables_de]
             var_dict = dict(zip(variables_de, variables_en))

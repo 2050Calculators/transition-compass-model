@@ -458,5 +458,5 @@ def vaud_run():
 
 if __name__ == "__main__":
     # fribourg_run()
-    schwyz_run()
-    # vaud_run()
+    # schwyz_run()
+    vaud_run()
