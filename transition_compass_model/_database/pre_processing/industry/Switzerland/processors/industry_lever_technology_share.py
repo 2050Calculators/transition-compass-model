@@ -12,6 +12,13 @@ def _apply_ch_overrides(dm):
     # Switzerland: 100% dry-process cement; wet-kilns phased out by ~2000
     dm[..., "cement-wet-kiln"] = 0.0
     dm[..., "cement-dry-kiln"] = 1.0
+    # Switzerland: 100% scrap-EAF primary steel — Swiss Steel AG (Emmenbrücke) and
+    # Stahl Gerlafingen are both 100% EAF using scrap; no BF-BOF capacity exists.
+    # https://worldsteel.org/steel-topics/statistics/steel-statistical-yearbook/
+    dm[..., "steel-scrap-EAF"] = 1.0
+    dm[..., "steel-BF-BOF"] = 0.0
+    dm[..., "steel-hisarna"] = 0.0
+    dm[..., "steel-hydrog-DRI"] = 0.0
 
 
 def make_ch_technology_share_ots(dm_eu27_ots):

@@ -48,6 +48,7 @@ def make_technology_share_dm(current_file_directory, lever_file, years_ots):
         "steel-BF-BOF",
         "steel-hisarna",
         "steel-hydrog-DRI",
+        "steel-scrap-EAF",
         "cement-dry-kiln",
         "cement-geopolym",
         "cement-wet-kiln",
@@ -70,10 +71,14 @@ def make_technology_share_dm(current_file_directory, lever_file, years_ots):
     dm.array = np.zeros((len(countries), len(years_ots), len(variabs)))
     dm[...] = np.nan
 
-    # steel: in bau it's 100% steel-BF-BOF and 0% steel-hisarna and steel-hydrog-DRI
-    dm[:, :, "steel-BF-BOF"] = 1
+    # steel primary: EU27 2019 worldsteel split — 57% BOF, 43% scrap-EAF (pre-consumer).
+    # scrap-EAF here covers primary EAF (pre-consumer/home scrap not tracked by EOL lever);
+    # post-consumer recovered scrap is added on top in workflows.py.
+    # https://worldsteel.org/steel-topics/statistics/steel-statistical-yearbook/
+    dm[:, :, "steel-BF-BOF"] = 0.57
     dm[:, :, "steel-hisarna"] = 0
     dm[:, :, "steel-hydrog-DRI"] = 0
+    dm[:, :, "steel-scrap-EAF"] = 0.43
 
     # cement: it's mostly dry (91% dry vs 9% wet), and geopolymer is zero in bau
     dm[:, :, "cement-dry-kiln"] = 0.91

@@ -370,6 +370,58 @@ def bld_floor_area_workflow(DM_floor_area, dm_lfs, cdm_const, years_ots, years_f
     arr_new[:, 0, ...] = arr_new[:, 1, ...]  # first OTS year has no t-1; copy next year
     dm_bld_ots.add(arr_new, dim="Variables", unit="m2", col_label="bld_floor-area_new")
 
+    # SECTION Extended OTS years (2024–2025): demand-driven formula
+    # building_mix_stock is frozen at 2023 for synthetic years, so the residual formula
+    # above produces physically wrong results: F/E stocks grow with demand while
+    # renovation still removes from them, inflating their new construction; B gets
+    # large renovation inflow but only tiny demand growth so its residual goes negative
+    # and is clipped to zero. Apply the same demand-driven logic used in compute_stock_fts.
+    _last_real_ots = 2023
+    _ext_years = sorted(int(y) for y in years_ots if int(y) > _last_real_ots)
+    for ti in _ext_years:
+        s_tm1 = dm_bld_ots[:, ti - 1, "bld_floor-area_stock", ...]
+        dem_rate_tm1 = DM_floor_area["bld_demolition-rate"][
+            :, ti - 1, "bld_demolition-rate", ...
+        ]
+        w_t, _ = _demolition_with_spillover(
+            s_tm1,
+            np.nansum(s_tm1, axis=-1, keepdims=True) * dem_rate_tm1[..., np.newaxis],
+            dm_dem_distr[:, ti - 1, "bld_to-demolish", :, :],
+            dm_bld_ots.col_labels["Categories2"],
+        )
+        s_avail = s_tm1 - w_t
+        arr_rr = np.nansum(
+            s_avail
+            * DM_floor_area["bld_renovation-rate"][
+                :, ti, "bld_renovation-rate", :, np.newaxis
+            ],
+            axis=-1,
+            keepdims=True,
+        )
+        r_t, _ = _renovation_with_spillover(
+            s_avail,
+            arr_rr,
+            DM_floor_area["bld_renovation-redistribution"][
+                :, ti, "bld_renovation-redistribution-in", np.newaxis, :
+            ],
+            DM_floor_area["bld_renovation-redistribution"][
+                :, ti, "bld_renovation-redistribution-out", np.newaxis, :
+            ],
+            dm_bld_ots.col_labels["Categories2"],
+        )
+        s_avail_tot = np.nansum(s_avail, axis=(-1, -2))
+        s_t_tot = dm_floor_demand[:, ti, "bld_floor-area_total"]
+        n_t_tot = np.maximum(s_t_tot - s_avail_tot, 0)
+        n_t = (
+            n_t_tot[..., np.newaxis, np.newaxis]
+            * DM_floor_area["bld_building-mix"][:, ti, "bld_building-mix_new", ...]
+        )
+        s_t = s_avail + n_t + r_t
+        dm_bld_ots[:, ti, "bld_floor-area_stock", ...] = s_t
+        dm_bld_ots[:, ti, "bld_floor-area_waste", ...] = w_t
+        dm_bld_ots[:, ti, "bld_floor-area_renovated", ...] = r_t
+        dm_bld_ots[:, ti, "bld_floor-area_new", ...] = n_t
+
     # SECTION FTS
     #################
     ####   FTS   ####

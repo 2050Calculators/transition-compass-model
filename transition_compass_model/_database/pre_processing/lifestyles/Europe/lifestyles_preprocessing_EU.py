@@ -379,9 +379,17 @@ def get_pop_eurostat_fts(
 # =============================================================================
 
 
-# Set the timestep for historical years & scenarios
+# Set the timestep for historical years & scenarios.
+# years_fts starts at 2030 to match the global params. If it started at 2025,
+# move_baseyear would take the Eurostat projection 2025 value (the EU27 pop
+# peak at ~450.36M) directly as OTS 2025, while FTS 2030 shows declining
+# population (~449.90M). That created a non-monotonic pop trajectory
+# (grow-to-peak-at-2025, decline from 2030) and a visible step in building
+# new construction at the 2025→2026 boundary in the demand-driven formula.
+# Starting FTS at 2030 makes OTS 2024-2025 interpolate between OTS 2023
+# and FTS 2030 smoothly.
 years_ots = create_years_list(start_year=1990, end_year=2023, step=1, astype=int)
-years_fts = create_years_list(start_year=2025, end_year=2050, step=5, astype=int)
+years_fts = create_years_list(start_year=2030, end_year=2050, step=5, astype=int)
 
 dict_iso2 = eurostat_iso2_dict()
 dict_iso2.pop("CH")  # Remove Switzerland

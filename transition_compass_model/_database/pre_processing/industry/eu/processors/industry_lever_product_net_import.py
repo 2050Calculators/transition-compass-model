@@ -104,6 +104,12 @@ def make_product_net_import_dm(current_file_directory, years_ots):
             dm_trade.array[:, idx[1995], idx["product-import_HDV_PHEV-diesel"]]
         )
 
+    # paper-print PRODQNT has a one-year 2017 spike (~13.9 vs ~8 Mt surrounding) and a step
+    # change from 2020 onwards (15–18 Mt vs ~8 Mt in 2019), likely a PRODCOM reporting change.
+    # Exports and imports are unaffected. Mask demand so based_on=[2012-2019] extrapolates cleanly.
+    for y in [2017, 2020, 2021, 2022, 2023]:
+        dm_trade.array[:, idx[y], idx["product-demand_paper-print"]] = np.nan
+
     # function to adjust ots
     def make_ots(variable, based_on):
         dm_temp = dm_trade.filter({"Variables": [variable]})
@@ -132,7 +138,7 @@ def make_product_net_import_dm(current_file_directory, years_ots):
         "product-demand_glass-pack": list(range(2010, 2023 + 1)),
         "product-demand_marine_ICE-diesel": None,
         "product-demand_paper-pack": None,
-        "product-demand_paper-print": list(range(2003, 2009 + 1)),
+        "product-demand_paper-print": list(range(2012, 2019 + 1)),
         "product-demand_paper-san": None,
         "product-demand_phone": None,
         "product-demand_plastic-pack": None,
@@ -159,7 +165,7 @@ def make_product_net_import_dm(current_file_directory, years_ots):
         "product-export_glass-pack": list(range(2011, 2014 + 1)),
         "product-export_marine_ICE-diesel": list(range(2003, 2007 + 1)),
         "product-export_paper-pack": None,
-        "product-export_paper-print": list(range(2003, 2009 + 1)),
+        "product-export_paper-print": list(range(2012, 2019 + 1)),
         "product-export_paper-san": None,
         "product-export_phone": None,
         "product-export_plastic-pack": None,

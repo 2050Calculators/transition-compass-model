@@ -773,7 +773,11 @@ def estimate_floor_area(dm_new_group, dm_new_type, years_ots):
     # Join residential and commercial new floor area and apply linear extrapolation
     dm_new_res_type.append(dm_new_comm_type, dim="Categories1")
     dm_new_res_type.drop(dim="Variables", col_label="bld_floor-area_share")
-    linear_fitting(dm_new_res_type, years_ots, min_t0=0, min_tb=0)
+    # Use recent years only (2013–2023 excl. COVID 2020–2021) to avoid extrapolating
+    # the pre-2008 construction boom slope into 2015–2023, which inflates dm_new_tot
+    # and causes a phantom step at the OTS→FTS formula boundary.
+    _recent_yrs = list(range(2013, 2020)) + [2022, 2023]
+    linear_fitting(dm_new_res_type, years_ots, min_t0=0, min_tb=0, based_on=_recent_yrs)
     window_size = 3
     data_smooth = moving_average(
         dm_new_res_type.array,

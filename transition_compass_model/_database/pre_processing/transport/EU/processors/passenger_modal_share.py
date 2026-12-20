@@ -253,16 +253,20 @@ def run(years_ots: list, years_fts: list):
     ##### FTS LEVEL 4 #####
     #######################
 
-    # source: page 95 https://www.itf-oecd.org/sites/default/files/docs/itf-transport-outlook-2023-launch.pdf
+    # DLS B2DS scenario (IEA Beyond 2 Degrees) modal shares for WEU, no aviation
+    # https://github.com/socialecologyboku/DLSmaterialStocks/blob/main/input/mobility/DLS_modal_share_B2DS_noAir.csv
+    # DLS has no metrotram category; 0.02 assigned to metrotram (consistent with ITF 2023
+    # https://www.itf-oecd.org/sites/default/files/docs/itf-transport-outlook-2023-launch.pdf p.95)
+    # and bus reduced from DLS 0.29 to 0.27 to keep shares summing to 1.
     dm_pkm_pc_level4 = dm_pkm_pc.copy()
     idx = dm_pkm_pc_level4.idx
     for y in range(2030, 2055, 5):
         dm_pkm_pc_level4.array[idx["EU27"], idx[y], :, :] = np.nan
-    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["LDV"]] = 0.70
-    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["bus"]] = 0.08
+    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["LDV"]] = 0.35
+    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["bus"]] = 0.27
     dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["metrotram"]] = 0.02
-    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["rail"]] = 0.19
-    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["2W"]] = 0.01
+    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["rail"]] = 0.24
+    dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["2W"]] = 0.12
     dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["bike"]] = 0
     dm_pkm_pc_level4.array[idx["EU27"], idx[2050], :, idx["walk"]] = 0
     dm_pkm_pc_level4 = linear_fitting(dm_pkm_pc_level4, years_fts)

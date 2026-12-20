@@ -1351,7 +1351,7 @@ def material_production_by_technology(
     # add primary techs for cement and steel
     dict_missing = {
         "cement-dry-kiln": ["cement-geopolym", "cement-wet-kiln"],
-        "steel-BF-BOF": ["steel-hisarna", "steel-hydrog-DRI"],
+        "steel-BF-BOF": ["steel-hisarna", "steel-hydrog-DRI", "steel-scrap-EAF"],
     }
     for key in dict_missing:
         missing = dict_missing[key]
@@ -1367,6 +1367,7 @@ def material_production_by_technology(
         "steel-BF-BOF",
         "steel-hisarna",
         "steel-hydrog-DRI",
+        "steel-scrap-EAF",
     ]
     dm_temp = dm_material_production_bytech.filter({"Categories1": primary_techs})
     dm_temp.sort("Categories1")
@@ -1397,9 +1398,13 @@ def material_production_by_technology(
     for s in secondary_techs:
         dm_material_recovered.rename_col(s, s + "-sec", "Categories1")
     # paper-sec stays as paper-sec: secondary paper production from recovered/recycled paper
-    dm_material_recovered.rename_col(
-        "steel-sec", "steel-scrap-EAF", "Categories1"
-    )  # secondary steel is made is electric arc furnace using scrap steel
+    # secondary steel (post-consumer scrap EAF) is added into the primary steel-scrap-EAF
+    # slot so both pre- and post-consumer EAF share one tech entry with the same intensity
+    dm_material_production_bytech[..., "steel-scrap-EAF"] = (
+        dm_material_production_bytech[..., "steel-scrap-EAF"]
+        + dm_material_recovered[..., "steel-sec"]
+    )
+    dm_material_recovered.drop("Categories1", ["steel-sec"])
     dm_material_recovered.rename_col(
         "material-recovered", "material-production", "Variables"
     )
