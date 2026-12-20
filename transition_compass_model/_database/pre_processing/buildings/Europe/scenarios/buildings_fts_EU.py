@@ -73,7 +73,14 @@ def run(DM_buildings_ots, years_fts):
     _VAR_SPACE = "lfs_floor-intensity_space-cap"
 
     dm = ots["floor-intensity"].copy()
-    linear_fitting(dm, years_fts)
+    # Use only 2022–2023 (post-COVID plateau slope ~0.26 m²/cap/yr) to avoid baking
+    # in the 2013–2019 pre-COVID growth regime. The longer window gave slope ~0.34/yr
+    # which produced a residential-new surge at 2024-2025 (230 → 258 → 293 Mm²/yr) in
+    # the extended OTS demand-driven formula. The 2-year slope projects floor-intensity
+    # from 42.0 m²/cap (2023) to ~49 m²/cap at 2050 — still above DLS target of 30,
+    # consistent with the current post-COVID plateau.
+    _recent_years = [2022, 2023]
+    linear_fitting(dm, years_fts, based_on=_recent_years)
     dm_fts_l1 = dm.filter({"Years": years_fts})
 
     # 2023 OTS value per country (n_countries,)

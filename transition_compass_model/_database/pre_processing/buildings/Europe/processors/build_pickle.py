@@ -140,65 +140,20 @@ def get_household_size_eustat(years_ots):
     return dm_hh_size
 
 
-def compute_building_mix(dm_all, dm_srv_floor=None, envelope_cat_new_nonres=None):
-    res_types = ["multi-family-households", "single-family-households"]
-    dm_res = dm_all.filter(
-        {
-            "Variables": ["bld_floor-area_stock", "bld_floor-area_new"],
-            "Categories1": res_types,
-        },
+def compute_building_mix(dm_all):
+    """Build bld_building-mix_{stock,new} for all 8 bldtypes from dm_all.
+
+    dm_all is the stock_by_cat output — flow-consistent per (bld_type × energy class)
+    for both residential and non-residential. The older residential-only path (with a
+    separate dm_services_floor + delta-based non-res new) was removed because it bypassed
+    the mass-balance-consistent trajectory from stock_by_cat.py, producing phantom
+    construction at runtime for non-residential bldtypes.
+    """
+    dm_mix = dm_all.filter(
+        {"Variables": ["bld_floor-area_stock", "bld_floor-area_new"]},
         inplace=False,
     )
-
-    if dm_srv_floor is not None:
-        energy_classes = dm_srv_floor.col_labels["Categories2"]
-
-        dm_nonres_stock = dm_srv_floor.copy()
-        dm_nonres_stock.rename_col(
-            "bld_floor-area_services", "bld_floor-area_stock", "Variables"
-        )
-
-        dm_nonres_new = dm_nonres_stock.copy()
-        dm_nonres_new.rename_col(
-            "bld_floor-area_stock", "bld_floor-area_new", "Variables"
-        )
-        dm_nonres_new.array[:] = 0.0
-        if envelope_cat_new_nonres:
-            idx = dm_nonres_new.idx
-            years_list = dm_nonres_new.col_labels["Years"]
-            for cat, (yr_start, yr_end) in envelope_cat_new_nonres.items():
-                if cat in energy_classes:
-                    i_cat = energy_classes.index(cat)
-                    for i_yr, yr in enumerate(years_list):
-                        if yr_start <= yr <= yr_end and yr in idx:
-                            if i_yr > 0:
-                                prev_yr = years_list[i_yr - 1]
-                                delta = np.maximum(
-                                    0,
-                                    dm_nonres_stock.array[:, idx[yr], 0, :, :].sum(
-                                        axis=-1
-                                    )
-                                    - dm_nonres_stock.array[
-                                        :, idx[prev_yr], 0, :, :
-                                    ].sum(axis=-1),
-                                )
-                            else:
-                                next_yr = years_list[i_yr + 1]
-                                delta = np.maximum(
-                                    0,
-                                    dm_nonres_stock.array[:, idx[next_yr], 0, :, :].sum(
-                                        axis=-1
-                                    )
-                                    - dm_nonres_stock.array[:, idx[yr], 0, :, :].sum(
-                                        axis=-1
-                                    ),
-                                )
-                            dm_nonres_new.array[:, idx[yr], 0, :, i_cat] = delta
-
-        dm_nonres_stock.append(dm_nonres_new, dim="Variables")
-        dm_res.append(dm_nonres_stock, dim="Categories1")
-
-    dm_building_mix = dm_res.flatten()
+    dm_building_mix = dm_mix.flatten()
     dm_building_mix.normalise("Categories1", keep_original=True)
     dm_building_mix.deepen()
     dm_building_mix.rename_col(
@@ -823,10 +778,7 @@ def run_ots(
     ###############################################################
     # OTS + FXA: building mix
     ###############################################################
-    nonres_envelope_cat_new_eu = {"C": (1990, 2010), "B": (2011, 2023)}
-    dm_building_mix = compute_building_mix(
-        dm_all_cat, dm_services_floor, nonres_envelope_cat_new_eu
-    )
+    dm_building_mix = compute_building_mix(dm_all_cat)
     dm_building_mix.add(np.nan, dummy=True, dim="Years", col_label=years_fts)
     DM_buildings["fxa"]["bld_type"] = dm_building_mix.filter(
         {"Variables": ["bld_building-mix_stock"]}

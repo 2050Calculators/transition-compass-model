@@ -141,119 +141,214 @@ def extract_stock_byconstrperiod_2020():
     return dm_stock_constr_2020
 
 
-def fix_negative_stock(dm_all_cat, dm_stock_tot):
-    # drop F
-    dm_tmp = dm_all_cat.filter({"Variables": ["bld_floor-area_stock"]})
-    dm_tmp.drop(col_label="F", dim="Categories2")
+# Construction-period lower bound per energy class, from BPIE 2017 mapping.
+# age_mask[c, bld, t] = 1 iff (t - FIRST_BLD[c]) > 50 — the same ">50 yr" rule the
+# model runtime uses to decide which classes can be demolished.
+_FIRST_BLD_RES = {"F": 1900, "E": 1970, "D": 1980, "C": 1990, "B": 2000}
+_FIRST_BLD_NONRES = {"F": 1900, "E": 1946, "D": 1970, "C": 1990, "B": 2011}
+_RES_TYPES = {"single-family-households", "multi-family-households"}
 
-    # Get minimum of each time series (axis 1 is year) and change the sign
-    shift = -np.min(dm_tmp.array[:, :, 0, :, :], axis=1)
 
-    # Set to zero the negative numbers
-    shift = np.maximum(0, shift)
-
-    # Replace 0 with nan
-    shift[shift == 0] = np.nan
-
-    # Compute the minimum across axis 2, ignoring NaNs
-    min_values = np.nanmin(shift, axis=2, keepdims=True)
-
-    # Replace NaNs with the corresponding minimum values
-    shift = np.where(np.isnan(shift), min_values, shift)
-
-    shift[np.isnan(shift)] = 0
-
-    # Sum the shift to dm_tmp
-    dm_tmp.array[:, :, 0, :, :] = (
-        dm_tmp.array[:, :, 0, :, :] + shift[:, np.newaxis, :, :]
-    )
-
-    # Get stock without F
-    dm_stock_wo_F = dm_tmp.group_all(dim="Categories2", inplace=False)
-    dm_stock_wo_F.rename_col(
-        "bld_floor-area_stock", "bld_floor-area_stock_woF", dim="Variables"
-    )
-    dm_stock_tot.append(dm_stock_wo_F, dim="Variables")
-
-    # Get F by subtracting full stock minus stock without F
-    dm_stock_tot.operation(
-        "bld_floor-area_stock",
-        "-",
-        "bld_floor-area_stock_woF",
-        out_col="bld_floor-area_stock_F",
-        unit="m2",
-    )
-    dm_stock_F = dm_stock_tot.filter({"Variables": ["bld_floor-area_stock_F"]})
-    dm_stock_F.deepen(based_on="Variables")
-    dm_tmp.append(dm_stock_F, dim="Categories2")
-
-    # Put this new stock inside dm_all_cat
-    dm_all_cat.drop(col_label="bld_floor-area_stock", dim="Variables")
-    dm_all_cat.append(dm_tmp, dim="Variables")
-
-    # In dm_stock_tot keep only the stock
-    dm_stock_tot.filter({"Variables": ["bld_floor-area_stock"]}, inplace=True)
-
-    return dm_all_cat
+def _age_mask(bld_types, energy_classes, years):
+    """Return age_mask with shape (n_bld, n_cls, n_yrs), 0/1."""
+    years_arr = np.asarray(years)
+    n_bld = len(bld_types)
+    n_cls = len(energy_classes)
+    n_yrs = len(years_arr)
+    mask = np.zeros((n_bld, n_cls, n_yrs), dtype=np.float64)
+    for ib, bld in enumerate(bld_types):
+        first_map = _FIRST_BLD_RES if bld in _RES_TYPES else _FIRST_BLD_NONRES
+        for ic, cls in enumerate(energy_classes):
+            mask[ib, ic, :] = (years_arr - first_map[cls]) > 50
+    return mask
 
 
 def compute_stock_area_by_cat(
-    dm_stock_cat, dm_new_cat, dm_renov_cat, dm_waste_cat, dm_stock_tot
+    dm_stock_cat_2020,
+    dm_new_tot,
+    dm_renov_cat,
+    dm_waste_tot,
+    dm_stock_tot,
+    envelope_cat_new_res,
+    envelope_cat_new_nonres,
+    years_ots,
 ):
-    # Adapt dm_stock_cat 2020 to be equal in aggregate to dm_stock_tot 2020
-    idx1 = dm_stock_cat.idx
-    arr_temp1 = dm_stock_cat.array[:, idx1[2020], :, :, :]
-    idx2 = dm_stock_tot.idx
-    arr_temp2 = dm_stock_tot.array[:, idx2[2020], :, :]
-    dm_stock_cat.array[:, idx1[2020], :, :, :] = (
-        arr_temp1
-        * arr_temp2[..., np.newaxis]
-        / np.sum(arr_temp1, axis=3, keepdims=True)
+    """Flow-consistent propagation of stock by (bld_type × energy class).
+
+    Anchored at BSO 2020 (scaled to match dm_stock_tot). Propagates forward to
+    the last OTS year and backward to the first OTS year using the same flow
+    formulas as the model runtime:
+
+      new[c,bld,t]     = new_tot[bld,t] × share_new[c,bld,t]  (exogenous per envelope_cat_new_{res,nonres})
+      waste[c,bld,t]   = waste_tot[bld,t] × (age_mask[c,bld,t] × stock[c,bld,t-1]) / Σ_c(same)
+      renov[c,bld,t]   = (precomputed in dm_renov_cat; = rr × stock_tot[bld,t-1] × (ren_in[c] - ren_out[c]))
+      stock[c,bld,t]   = stock[c,bld,t-1] + new[c,bld,t] - waste[c,bld,t] + renov[c,bld,t]
+
+    Mass balance holds by construction: Σ_c stock[c,bld,t] = stock_tot[bld,t] at
+    every (bld,t), since Σ_c new = new_tot, Σ_c waste = waste_tot, Σ_c renov = 0,
+    and this matches new_tot - waste_tot = Δstock_tot which is how dm_new_tot and
+    dm_waste_tot were built in estimate_waste_fix_stock.
+
+    This replaces the older back-propagate-from-BSO + fix_negative_stock approach
+    whose stock trajectory was not mass-balance-consistent with runtime flows,
+    producing a ~190 Mm²/yr B-class phantom in OTS when the model derived new as
+    max(Δstock + waste - renov, 0) at runtime.
+    """
+    years_ots = list(years_ots)
+    anchor_yr = 2020
+    if anchor_yr not in years_ots:
+        raise ValueError(f"Anchor year {anchor_yr} not in years_ots {years_ots}")
+
+    bld_types = dm_stock_cat_2020.col_labels["Categories1"]
+    energy_classes = dm_stock_cat_2020.col_labels["Categories2"]
+    countries = dm_stock_cat_2020.col_labels["Country"]
+
+    # Age mask (static, country-independent): shape (n_bld, n_cls, n_yrs)
+    age_mask = _age_mask(bld_types, energy_classes, years_ots)
+
+    # new_share[bld, c, t]: residential and non-residential use different mappings
+    # from envelope class to construction-period range (nonres B starts later).
+    # Any year not covered leaves 0 → new[c, bld, t] = 0 for that year's allocation.
+    yr_idx = {y: i for i, y in enumerate(years_ots)}
+    cls_idx = {c: i for i, c in enumerate(energy_classes)}
+    new_share = np.zeros((len(bld_types), len(energy_classes), len(years_ots)))
+    for ib, bld in enumerate(bld_types):
+        mapping = envelope_cat_new_res if bld in _RES_TYPES else envelope_cat_new_nonres
+        for cls, (y_start, y_end) in mapping.items():
+            for yr in range(y_start, y_end + 1):
+                if yr in yr_idx:
+                    new_share[ib, cls_idx[cls], yr_idx[yr]] = 1.0
+
+    # Pre-fetch flow arrays with shape (n_cntr, n_yrs, n_bld[, n_cls])
+    idx_n = dm_new_tot.idx
+    arr_new_tot = dm_new_tot.array[:, :, idx_n["bld_floor-area_new"], :]  # (c, y, b)
+    # new_share has shape (n_bld, n_cls, n_yrs) → transpose to (n_yrs, n_bld, n_cls)
+    # then broadcast with arr_new_tot (n_cntr, n_yrs, n_bld, 1) to get (n_cntr, n_yrs, n_bld, n_cls)
+    new_share_tbc = np.transpose(new_share, (2, 0, 1))  # (y, b, c)
+    arr_new_cat = arr_new_tot[..., np.newaxis] * new_share_tbc[np.newaxis, ...]
+
+    idx_r = dm_renov_cat.idx
+    arr_renov_cat = dm_renov_cat.array[:, :, idx_r["bld_floor-area_renovated"], :, :]
+
+    idx_w = dm_waste_tot.idx
+    arr_waste_tot = dm_waste_tot.array[
+        :, :, idx_w["bld_floor-area_waste"], :
+    ]  # (c, y, b)
+
+    # Stock array (n_cntr, n_yrs, n_bld, n_cls)
+    stock = np.zeros(
+        (len(countries), len(years_ots), len(bld_types), len(energy_classes))
+    )
+    arr_waste_cat = np.zeros_like(stock)
+
+    # Anchor at 2020: scale BSO per-class distribution so Σ_c = dm_stock_tot[2020]
+    idx_a = dm_stock_cat_2020.idx
+    idx_t = dm_stock_tot.idx
+    anchor_src = dm_stock_cat_2020.array[
+        :, idx_a[anchor_yr], idx_a["bld_floor-area_stock"], :, :
+    ]
+    anchor_tot = dm_stock_tot.array[
+        :, idx_t[anchor_yr], idx_t["bld_floor-area_stock"], :
+    ]
+    anchor_sum = anchor_src.sum(axis=-1, keepdims=True)
+    stock[:, yr_idx[anchor_yr], :, :] = (
+        anchor_src
+        * anchor_tot[..., np.newaxis]
+        / np.where(anchor_sum > 0, anchor_sum, 1.0)
     )
 
-    # s_{c,t}(t-1) &= s_{c,t}(t) - n_{c,t}(t) - r_{c,t}(t) + w_{c,t}(t)
-    dm_all_cat = dm_stock_cat.copy()
-    dm_all_cat.append(dm_new_cat, dim="Variables")
-    dm_all_cat.append(dm_renov_cat, dim="Variables")
-    dm_all_cat.append(dm_waste_cat, dim="Variables")
+    # Forward propagation: anchor_yr+1 → last OTS year
+    for yr in range(anchor_yr + 1, max(years_ots) + 1):
+        if yr not in yr_idx:
+            continue
+        iy = yr_idx[yr]
+        iy_prev = yr_idx[yr - 1]
+        # Waste distribution: age_mask[bld,c,t] × stock[c,bld,t-1] normalised across c.
+        dist_raw = age_mask[np.newaxis, :, :, iy] * stock[:, iy_prev, :, :]
+        dist_sum = dist_raw.sum(axis=-1, keepdims=True)
+        dist_norm = np.where(dist_sum > 0, dist_raw / dist_sum, 0.0)
+        waste_cat_t = arr_waste_tot[:, iy, :, np.newaxis] * dist_norm
+        arr_waste_cat[:, iy, :, :] = waste_cat_t
+        stock[:, iy, :, :] = (
+            stock[:, iy_prev, :, :]
+            + arr_new_cat[:, iy, :, :]
+            - waste_cat_t
+            + arr_renov_cat[:, iy, :, :]
+        )
+
+    # Backward propagation: anchor_yr-1 → first OTS year
+    # Invert mass balance: stock[c,bld,t-1] = stock[c,bld,t] - new[c,bld,t] + waste[c,bld,t] - renov[c,bld,t]
+    # Waste distribution for year t uses stock[c,bld,t-1], which is what we're solving.
+    # To avoid circularity, approximate with stock[c,bld,t] (one-step shift). Impact is
+    # second-order since annual stock changes are a few % of stock level.
+    for yr in range(anchor_yr - 1, min(years_ots) - 1, -1):
+        if yr not in yr_idx:
+            continue
+        iy = yr_idx[yr]
+        iy_next = yr_idx[yr + 1]
+        dist_raw = age_mask[np.newaxis, :, :, iy_next] * stock[:, iy_next, :, :]
+        dist_sum = dist_raw.sum(axis=-1, keepdims=True)
+        dist_norm = np.where(dist_sum > 0, dist_raw / dist_sum, 0.0)
+        waste_cat_tp1 = arr_waste_tot[:, iy_next, :, np.newaxis] * dist_norm
+        arr_waste_cat[:, iy_next, :, :] = waste_cat_tp1
+        stock[:, iy, :, :] = (
+            stock[:, iy_next, :, :]
+            - arr_new_cat[:, iy_next, :, :]
+            + waste_cat_tp1
+            - arr_renov_cat[:, iy_next, :, :]
+        )
+
+    # Clip negatives and renormalise so Σ_c stock[bld,t] matches stock_tot[bld,t].
+    # Backward propagation produces negative stock for B/C classes in pre-2011 years
+    # (renovation inflows accumulated after 2011 make B/C "un-exist" going backward past
+    # a point). Clipping alone would inflate Σ_c above stock_tot — we also scale positive
+    # classes down to preserve the per-bldtype total. Keeps the per-class proportions among
+    # non-negative classes, and matches the preprocessing dm_stock_tot at every year.
+    stock = np.maximum(stock, 0.0)
+    idx_t = dm_stock_tot.idx
+    stock_tot_arr = dm_stock_tot.array[
+        :, :, idx_t["bld_floor-area_stock"], :
+    ]  # (c, y, b)
+    stock_sum = stock.sum(axis=-1, keepdims=True)
+    scale = np.where(
+        stock_sum > 0,
+        stock_tot_arr[..., np.newaxis] / stock_sum,
+        1.0,
+    )
+    stock *= scale
+
+    # Assemble dm_all_cat
+    dm_all_cat = DataMatrix(
+        col_labels={
+            "Country": countries,
+            "Years": years_ots,
+            "Variables": [
+                "bld_floor-area_new",
+                "bld_floor-area_renovated",
+                "bld_floor-area_stock",
+                "bld_floor-area_waste",
+            ],
+            "Categories1": bld_types,
+            "Categories2": energy_classes,
+        },
+        units={
+            "bld_floor-area_new": "m2",
+            "bld_floor-area_renovated": "m2",
+            "bld_floor-area_stock": "m2",
+            "bld_floor-area_waste": "m2",
+        },
+    )
     idx = dm_all_cat.idx
-
-    # From 2020 backwards
-    for t in reversed(range(1991, 2020 + 1)):
-        dm_all_cat.array[:, idx[t - 1], idx["bld_floor-area_stock"], ...] = (
-            dm_all_cat.array[:, idx[t], idx["bld_floor-area_stock"], ...]
-            - dm_all_cat.array[:, idx[t], idx["bld_floor-area_new"], ...]
-            - dm_all_cat.array[:, idx[t], idx["bld_floor-area_renovated"], ...]
-            + dm_all_cat.array[:, idx[t], idx["bld_floor-area_waste"], ...]
-        )
-
-    # From 2020 onwards
-    for t in range(2021, 2023 + 1):
-        dm_all_cat.array[:, idx[t], idx["bld_floor-area_stock"], ...] = (
-            dm_all_cat.array[:, idx[t - 1], idx["bld_floor-area_stock"], ...]
-            + dm_all_cat.array[:, idx[t], idx["bld_floor-area_new"], ...]
-            + dm_all_cat.array[:, idx[t], idx["bld_floor-area_renovated"], ...]
-            - dm_all_cat.array[:, idx[t], idx["bld_floor-area_waste"], ...]
-        )
-
-    # FIX Negative Stock
-    dm_all_cat = fix_negative_stock(dm_all_cat, dm_stock_tot)
-
-    # Put F = 0 when negative for non-residential
-    dm = dm_all_cat.filter({"Variables": ["bld_floor-area_stock"]})
-    dm.array[dm.array < 0] = 0
-    dm_all_cat.drop("Variables", ["bld_floor-area_stock"])
-    dm_all_cat.append(dm, "Variables")
-    dm_all_cat.sort("Variables")
-
-    idx = dm_all_cat.idx
-    for t in reversed(dm_all_cat.col_labels["Years"][1:]):
-        dm_all_cat.array[:, idx[t - 1], idx["bld_floor-area_stock"], ...] = (
-            dm_all_cat.array[:, idx[t], idx["bld_floor-area_stock"], ...]
-            - dm_all_cat.array[:, idx[t], idx["bld_floor-area_new"], ...]
-            - dm_all_cat.array[:, idx[t], idx["bld_floor-area_renovated"], ...]
-            + dm_all_cat.array[:, idx[t], idx["bld_floor-area_waste"], ...]
-        )
+    dm_all_cat.array = np.stack(
+        [arr_new_cat, arr_renov_cat, stock, arr_waste_cat], axis=2
+    )
+    # Re-order to match col_labels["Variables"] (alphabetical: new, renovated, stock, waste)
+    assert dm_all_cat.col_labels["Variables"] == [
+        "bld_floor-area_new",
+        "bld_floor-area_renovated",
+        "bld_floor-area_stock",
+        "bld_floor-area_waste",
+    ]
 
     return dm_all_cat
 
@@ -270,22 +365,15 @@ def run(dm_new_tot, dm_waste_tot, dm_stock_tot, dm_renov_cat, years_ots):
             return pickle.load(f)
 
     ###############################################
-    ########### Waste by envelope cat  ############
-    ###############################################
-
-    dm_waste_cat = compute_floor_area_waste_cat(dm_waste_tot)
-
-    ###############################################
-    ###########  New by envelope cat   ############
+    ##########  Stock by envelope cat   ###########
     ###############################################
 
     # source: https://www.bpie.eu/wp-content/uploads/2017/12/State-of-the-building-stock-briefing_Dic6.pdf
-    envelope_cat_new = {"C": (1990, 2000), "B": (2001, 2023)}
-    dm_new_cat = compute_floor_area_new_cat(dm_new_tot, envelope_cat_new)
-
-    ###############################################
-    ##########  Stock by envelope cat   ###########
-    ###############################################
+    # Residential: EPBD class B started being built from 2001 onwards.
+    # Non-residential: EPBD class B started later (stricter construction standards
+    # phased in through 2011); matches nonres_envelope_cat_new_eu in build_pickle.py.
+    envelope_cat_new_res = {"C": (1990, 2000), "B": (2001, 2023)}
+    envelope_cat_new_nonres = {"C": (1990, 2010), "B": (2011, 2023)}
 
     dm_stock_byconsper_2020 = extract_stock_byconstrperiod_2020()
 
@@ -300,17 +388,21 @@ def run(dm_new_tot, dm_waste_tot, dm_stock_tot, dm_renov_cat, years_ots):
     dm_stock_cat_2020 = dm_stock_byconsper_2020.groupby(
         construction_period_envelope_cat, dim="Categories2"
     )
+    dm_stock_cat_2020.rename_col("Czechia", "Czech Republic", "Country")
 
-    years_new = dm_stock_tot.col_labels["Years"].copy()
-    years_new.remove(2020)
-    dm_stock_cat = dm_stock_cat_2020.copy()
-    dm_stock_cat.add(np.nan, "Years", years_new, dummy=True)
-    dm_stock_cat.sort("Years")
-    dm_stock_cat.rename_col("Czechia", "Czech Republic", "Country")
-
-    # s_{c,t}(t-1) = s_{c,t}(t) - n_{c,t}(t) - r_{c,t}(t) + w_{c,t}(t)
+    # Runtime-consistent propagation: anchor stock at BSO 2020, then forward+backward
+    # propagate using the same waste/renov/new formulas the model runtime uses so that
+    # the runtime residual new = max(Δstock + waste − renov, 0) exactly matches the
+    # exogenous new_cat allocation (no phantom construction).
     dm_all_cat = compute_stock_area_by_cat(
-        dm_stock_cat, dm_new_cat, dm_renov_cat, dm_waste_cat, dm_stock_tot
+        dm_stock_cat_2020,
+        dm_new_tot,
+        dm_renov_cat,
+        dm_waste_tot,
+        dm_stock_tot,
+        envelope_cat_new_res,
+        envelope_cat_new_nonres,
+        years_ots,
     )
 
     ###############################################
@@ -385,7 +477,9 @@ def run(dm_new_tot, dm_waste_tot, dm_stock_tot, dm_renov_cat, years_ots):
             u = bso_uvalue[bld][cls]
             eta = RES_UTILISATION_FACTOR if bld in RES_TYPES else _nonres_eta[bld]
             cdm_u_value.array[idx["bld_u-value"], idx[bld], idx[cls]] = u * eta
-    dm_u_value = cdm_to_dm(cdm_u_value, dm_stock_cat.col_labels["Country"], ["All"])
+    dm_u_value = cdm_to_dm(
+        cdm_u_value, dm_stock_cat_2020.col_labels["Country"], ["All"]
+    )
 
     ###############################################
     ####  Surface-to-floorarea (constant)  ########
@@ -419,7 +513,7 @@ def run(dm_new_tot, dm_waste_tot, dm_stock_tot, dm_renov_cat, years_ots):
     for cat, val in surface_to_floorarea.items():
         cdm_s2f.array[idx["bld_surface-to-floorarea"], idx[cat]] = val
     cdm_s2f.units["bld_surface-to-floorarea"] = "%"
-    dm_s2f = cdm_to_dm(cdm_s2f, dm_stock_cat.col_labels["Country"], ["All"])
+    dm_s2f = cdm_to_dm(cdm_s2f, dm_stock_cat_2020.col_labels["Country"], ["All"])
 
     result = (dm_all_cat, dm_u_value, dm_s2f)
     os.makedirs(os.path.dirname(_CACHE_PATH), exist_ok=True)
