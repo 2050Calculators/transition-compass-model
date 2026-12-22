@@ -521,7 +521,7 @@ def run(
     # dm_stock_cat_bis = dm_bld_mix.filter({"Variables": ["bld_floor-area_stock"]})
 
     # Compute renovation rate loi energie
-    dm_rr_fts_3, ren_rate_tot_above_750 = compute_renovation_loi_energie(
+    dm_rr_fts_2, ren_rate_tot_above_750 = compute_renovation_loi_energie(
         dm_stock_area,
         dm_num_bld,
         env_cat_mfh,
@@ -627,7 +627,7 @@ def run(
         "bld_renovation-rate"
     ][2].copy()
 
-    idx = dm_rr_fts_3.idx
+    idx = dm_rr_fts_2.idx
     ren_rate_yr_under_750_bau_multi = (
         (1 - ren_rate_tot_above_750 / renov_tot_F["multi-family-households"])
         * 0.8
@@ -639,14 +639,14 @@ def run(
         ]
     )
 
-    dm_rr_fts_3.array[
+    dm_rr_fts_2.array[
         idx["Vaud"],
         idx[2045] :,
         idx["bld_renovation-rate"],
         idx["multi-family-households"],
     ] = renov_yr_E["multi-family-households"][-2:]
 
-    dm_rr_fts_3.array[
+    dm_rr_fts_2.array[
         idx["Vaud"],
         :,
         idx["bld_renovation-rate"],
@@ -655,7 +655,7 @@ def run(
 
     prop_E_renovated_after_2045_lev_3 = (
         renov_yr_E["multi-family-households"][-1]
-        / dm_rr_fts_3.array[
+        / dm_rr_fts_2.array[
             idx["Vaud"],
             -1,
             idx["bld_renovation-rate"],
@@ -664,8 +664,8 @@ def run(
     )
 
     # Update tthe dic
-    DM_buildings["fts"]["building-renovation-rate"]["bld_renovation-rate"][3] = (
-        dm_rr_fts_3
+    DM_buildings["fts"]["building-renovation-rate"]["bld_renovation-rate"][2] = (
+        dm_rr_fts_2
     )
 
     renov_copy_old.array[
@@ -692,13 +692,13 @@ def run(
         renov_yr_E["multi-family-households"][0]
         + renov_yr_E["single-family-households"][0]
     ) / (
-        dm_rr_fts_3.array[
+        dm_rr_fts_2.array[
             idx["Vaud"],
             :,
             idx["bld_renovation-rate"],
             idx["multi-family-households"],
         ]
-        + dm_rr_fts_3.array[
+        + dm_rr_fts_2.array[
             idx["Vaud"],
             :,
             idx["bld_renovation-rate"],
